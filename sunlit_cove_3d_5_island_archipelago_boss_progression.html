@@ -1,0 +1,3956 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Sunlit Cove 3D — 5-Island Archipelago & Boss Progression</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #0f172a;
+            touch-action: none;
+        }
+
+        #game-canvas {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            display: block;
+            z-index: 1;
+        }
+
+        /* Touch Camera Look Surface */
+        #look-zone {
+            position: fixed;
+            inset: 0;
+            z-index: 5;
+            touch-action: none;
+        }
+
+        /* Subtle Centered Circle Crosshair */
+        #crosshair {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            width: 24px;
+            height: 24px;
+            transform: translate(-50%, -50%);
+            border-radius: 50%;
+            border: 2px solid rgba(255, 255, 255, 0.78);
+            box-shadow: 0 0 8px rgba(15, 23, 42, 0.55), inset 0 0 4px rgba(15, 23, 42, 0.45);
+            pointer-events: none;
+            z-index: 15;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        #crosshair::after {
+            content: '';
+            width: 4px;
+            height: 4px;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.9);
+            box-shadow: 0 0 4px rgba(15, 23, 42, 0.7);
+        }
+
+        /* Organized Top 3-Column HUD */
+        #top-hud {
+            position: fixed;
+            top: max(14px, env(safe-area-inset-top));
+            left: 14px;
+            right: 14px;
+            z-index: 20;
+            display: grid;
+            grid-template-columns: 1fr auto 1fr;
+            align-items: start;
+            gap: 10px;
+            pointer-events: none;
+        }
+
+        .hud-col-left {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px;
+            justify-content: flex-start;
+        }
+
+        .hud-col-right {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px;
+            justify-content: flex-end;
+        }
+
+        .hud-pill {
+            pointer-events: auto;
+            position: relative;
+            background: rgba(15, 23, 42, 0.72);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.24);
+            border-radius: 999px;
+            padding: 8px 14px;
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            box-shadow: 0 8px 22px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+            font-size: 13.5px;
+            font-weight: 700;
+            color: #f8fafc;
+            cursor: pointer;
+            will-change: transform;
+            transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), background 0.2s ease, border-color 0.2s ease;
+        }
+
+        .hud-pill:active {
+            transform: scale(0.94);
+        }
+
+        .hud-pill.static-pill {
+            cursor: default;
+        }
+
+        .hud-pill.static-pill:active {
+            transform: none;
+        }
+
+        .boss-pill-uncaught {
+            border-color: rgba(251, 191, 36, 0.55);
+            color: #fde68a;
+        }
+
+        .boss-pill-caught {
+            border-color: rgba(52, 211, 153, 0.65);
+            color: #6ee7b7;
+        }
+
+        @keyframes hudBump {
+            0% { transform: scale(1); }
+            40% { transform: scale(1.16); }
+            100% { transform: scale(1); }
+        }
+
+        .hud-bump {
+            animation: hudBump 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+
+        @keyframes pulseGlow {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(250, 204, 21, 0.45), 0 8px 22px rgba(0,0,0,0.26); }
+            50% { box-shadow: 0 0 14px 3px rgba(250, 204, 21, 0.65), 0 8px 22px rgba(0,0,0,0.26); }
+        }
+
+        .bounty-ready {
+            border-color: #facc15 !important;
+            animation: pulseGlow 1.6s infinite;
+        }
+
+        /* Floating Coin Delta Popup */
+        @keyframes coinFloat {
+            0% { opacity: 1; transform: translateY(0) scale(0.95); }
+            100% { opacity: 0; transform: translateY(-24px) scale(1.1); }
+        }
+
+        .coin-delta {
+            position: absolute;
+            top: -10px;
+            right: 6px;
+            font-size: 12px;
+            font-weight: 800;
+            color: #fde047;
+            text-shadow: 0 2px 6px rgba(0, 0, 0, 0.8);
+            pointer-events: none;
+            animation: coinFloat 0.95s ease-out forwards;
+        }
+
+        /* Lo-Fi Radio HUD (Top-Center Capsule) */
+        #radio-hud {
+            pointer-events: auto;
+            background: linear-gradient(135deg, rgba(24, 24, 37, 0.82), rgba(59, 26, 79, 0.8));
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(244, 114, 182, 0.48);
+            border-radius: 999px;
+            padding: 7px 14px;
+            display: flex;
+            align-items: center;
+            gap: 11px;
+            box-shadow: 0 10px 26px rgba(0, 0, 0, 0.34), 0 0 18px rgba(236, 72, 153, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+            transition: border-color 0.25s ease, box-shadow 0.25s ease;
+        }
+
+        @keyframes vinylSpin {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+
+        .vinyl-disc {
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            background: radial-gradient(circle at center, #f472b6 0%, #f472b6 22%, #18181b 25%, #27272a 60%, #09090b 100%);
+            border: 1.5px solid rgba(255, 255, 255, 0.32);
+            flex-shrink: 0;
+            animation: vinylSpin 4s linear infinite;
+            animation-play-state: paused;
+        }
+
+        .vinyl-disc.spinning {
+            animation-play-state: running;
+        }
+
+        .radio-meta {
+            display: flex;
+            flex-direction: column;
+            min-width: 112px;
+            max-width: 155px;
+        }
+
+        .radio-station {
+            font-size: 10px;
+            font-weight: 800;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: #f9a8d4;
+        }
+
+        .radio-track {
+            font-size: 13px;
+            font-weight: 700;
+            color: #ffffff;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .eq-bars {
+            display: flex;
+            align-items: flex-end;
+            gap: 2.5px;
+            height: 18px;
+            width: 20px;
+        }
+
+        .eq-bar {
+            width: 3.5px;
+            height: 18px;
+            background: #f472b6;
+            border-radius: 2px;
+            transform-origin: bottom;
+            transform: scaleY(0.25);
+            transition: transform 0.12s ease;
+        }
+
+        .radio-controls {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .radio-btn {
+            width: 33px;
+            height: 33px;
+            border-radius: 50%;
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            background: rgba(255, 255, 255, 0.14);
+            color: #ffffff;
+            font-size: 13.5px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: transform 0.12s ease, background 0.15s ease;
+        }
+
+        .radio-btn:active {
+            transform: scale(0.88);
+            background: rgba(244, 114, 182, 0.45);
+        }
+
+        /* Notification Stack below Top HUD */
+        #notif-stack {
+            position: fixed;
+            top: calc(max(14px, env(safe-area-inset-top)) + 58px);
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 19;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 8px;
+            pointer-events: none;
+            width: min(92vw, 520px);
+        }
+
+        #status-banner {
+            background: rgba(15, 23, 42, 0.78);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 999px;
+            padding: 8px 18px;
+            font-size: 13.5px;
+            font-weight: 600;
+            color: #f1f5f9;
+            text-align: center;
+            max-width: 100%;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28);
+            transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), background 0.22s ease, color 0.22s ease;
+        }
+
+        #status-banner.alert-bite {
+            background: linear-gradient(135deg, #f59e0b, #ea580c);
+            color: #ffffff;
+            transform: scale(1.05);
+            border-color: #fef08a;
+        }
+
+        #status-banner.alert-thrash {
+            background: linear-gradient(135deg, #ef4444, #b91c1c);
+            color: #ffffff;
+            transform: scale(1.05);
+            border-color: #fecaca;
+        }
+
+        #status-banner.alert-boss {
+            background: linear-gradient(135deg, #be123c, #7e22ce, #d97706);
+            color: #ffffff;
+            transform: scale(1.07);
+            border-color: #fde047;
+            box-shadow: 0 0 24px rgba(244, 63, 94, 0.7);
+        }
+
+        #catch-toast {
+            background: linear-gradient(135deg, rgba(15, 23, 42, 0.94), rgba(30, 41, 59, 0.95));
+            backdrop-filter: blur(12px);
+            border: 1.5px solid #38bdf8;
+            border-radius: 20px;
+            padding: 12px 20px;
+            color: #f8fafc;
+            text-align: center;
+            box-shadow: 0 14px 30px rgba(0, 0, 0, 0.42);
+            opacity: 0;
+            transform: translateY(-10px) scale(0.95);
+            transition: opacity 0.25s ease, transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+            pointer-events: none;
+        }
+
+        #catch-toast.visible {
+            opacity: 1;
+            transform: translateY(0) scale(1);
+        }
+
+        /* Contextual Proximity Action Buttons */
+        .context-btn {
+            position: fixed;
+            bottom: 152px;
+            left: 50%;
+            transform: translateX(-50%) translateY(10px);
+            z-index: 25;
+            background: linear-gradient(135deg, #0ea5e9, #2563eb);
+            color: #ffffff;
+            border: 1.5px solid rgba(255, 255, 255, 0.45);
+            border-radius: 999px;
+            padding: 13px 22px;
+            font-size: 15px;
+            font-weight: 800;
+            box-shadow: 0 10px 26px rgba(14, 165, 233, 0.45);
+            cursor: pointer;
+            display: none;
+            align-items: center;
+            gap: 8px;
+            opacity: 0;
+            transition: opacity 0.2s ease, transform 0.2s ease;
+        }
+
+        .context-btn.show {
+            display: inline-flex;
+            opacity: 1;
+            transform: translateX(-50%) translateY(0);
+        }
+
+        .context-btn:active {
+            transform: translateX(-50%) scale(0.94);
+        }
+
+        #plane-prompt-btn {
+            background: linear-gradient(135deg, #f59e0b, #d97706);
+            box-shadow: 0 10px 26px rgba(245, 158, 11, 0.45);
+        }
+
+        #cut-hole-btn {
+            background: linear-gradient(135deg, #06b6d4, #0284c7);
+            bottom: 144px;
+            right: 26px;
+            left: auto;
+            transform: none;
+        }
+
+        #cut-hole-btn.show {
+            transform: none;
+        }
+
+        #skip-arrival-btn {
+            position: fixed;
+            bottom: 32px;
+            right: 28px;
+            z-index: 35;
+            background: rgba(15, 23, 42, 0.8);
+            backdrop-filter: blur(10px);
+            color: #f8fafc;
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            border-radius: 999px;
+            padding: 10px 18px;
+            font-size: 13px;
+            font-weight: 700;
+            display: none;
+            cursor: pointer;
+        }
+
+        /* Bottom-Left Virtual Joystick */
+        #joystick-zone {
+            position: fixed;
+            left: 24px;
+            bottom: 24px;
+            width: 142px;
+            height: 142px;
+            z-index: 25;
+            touch-action: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        #joystick-base {
+            width: 134px;
+            height: 134px;
+            border-radius: 50%;
+            background: radial-gradient(circle, rgba(255, 255, 255, 0.08) 0%, rgba(15, 23, 42, 0.45) 100%);
+            backdrop-filter: blur(6px);
+            border: 2px solid rgba(255, 255, 255, 0.3);
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.3);
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        #joystick-stick {
+            width: 58px;
+            height: 58px;
+            border-radius: 50%;
+            background: linear-gradient(145deg, rgba(255, 255, 255, 0.92), rgba(203, 213, 225, 0.85));
+            box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4);
+            position: absolute;
+            transform: translate(0px, 0px);
+            pointer-events: none;
+        }
+
+        /* Bottom-Middle Reel Tension & Progress HUD */
+        #reel-gauge-container {
+            position: fixed;
+            left: 50%;
+            bottom: max(26px, env(safe-area-inset-bottom));
+            transform: translateX(-50%);
+            z-index: 26;
+            width: clamp(185px, 38vw, 290px);
+            background: rgba(15, 23, 42, 0.86);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1.5px solid rgba(255, 255, 255, 0.28);
+            border-radius: 20px;
+            padding: 11px 15px;
+            display: none;
+            flex-direction: column;
+            gap: 7px;
+            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+            pointer-events: none;
+            transition: border-color 0.2s ease, box-shadow 0.2s ease;
+        }
+
+        #reel-gauge-container.danger {
+            border-color: #f87171;
+            box-shadow: 0 0 20px rgba(239, 68, 68, 0.55), 0 12px 30px rgba(0, 0, 0, 0.45);
+        }
+
+        .gauge-bar-bg {
+            width: 100%;
+            height: 12px;
+            background: rgba(255, 255, 255, 0.18);
+            border-radius: 999px;
+            overflow: hidden;
+        }
+
+        #reel-tension-fill {
+            height: 100%;
+            width: 20%;
+            background: linear-gradient(90deg, #22c55e, #eab308, #ef4444);
+            border-radius: 999px;
+            transition: width 0.06s linear;
+        }
+
+        #reel-progress-fill {
+            height: 100%;
+            width: 0%;
+            background: linear-gradient(90deg, #38bdf8, #818cf8);
+            border-radius: 999px;
+            transition: width 0.06s linear;
+        }
+
+        .gauge-label {
+            font-size: 12px;
+            font-weight: 800;
+            letter-spacing: 0.04em;
+            color: #f1f5f9;
+            display: flex;
+            justify-content: space-between;
+        }
+
+        /* Bottom-Right Fishing Action Button Cluster */
+        #action-cluster {
+            position: fixed;
+            right: 24px;
+            bottom: 24px;
+            z-index: 25;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 10px;
+            pointer-events: none;
+        }
+
+        #action-btn {
+            pointer-events: auto;
+            width: 106px;
+            height: 106px;
+            border-radius: 50%;
+            border: 3px solid rgba(255, 255, 255, 0.55);
+            background: linear-gradient(145deg, #0ea5e9, #0369a1);
+            color: #ffffff;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 3px;
+            box-shadow: 0 12px 28px rgba(3, 105, 161, 0.52), inset 0 2px 4px rgba(255, 255, 255, 0.35);
+            cursor: pointer;
+            touch-action: none;
+            transition: transform 0.12s ease, background 0.2s ease;
+        }
+
+        #action-btn:active, #action-btn.pressed {
+            transform: scale(0.92);
+        }
+
+        #action-btn.state-waiting {
+            background: linear-gradient(145deg, #475569, #1e293b);
+        }
+
+        #action-btn.state-bite {
+            background: linear-gradient(145deg, #f59e0b, #dc2626);
+            border-color: #fef08a;
+            animation: pulseGlow 0.9s infinite;
+        }
+
+        #action-btn.state-reeling {
+            background: linear-gradient(145deg, #10b981, #047857);
+        }
+
+        #action-icon {
+            font-size: 32px;
+            line-height: 1;
+        }
+
+        #action-text {
+            font-size: 12.5px;
+            font-weight: 900;
+            letter-spacing: 0.06em;
+        }
+
+        /* Modals */
+        .modal-backdrop {
+            position: fixed;
+            inset: 0;
+            z-index: 40;
+            background: rgba(2, 6, 23, 0.72);
+            backdrop-filter: blur(8px);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+        }
+
+        .modal-backdrop.open {
+            display: flex;
+        }
+
+        .modal-card {
+            width: min(94vw, 510px);
+            max-height: 84vh;
+            background: linear-gradient(160deg, #0f172a, #1e293b);
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            border-radius: 24px;
+            padding: 18px;
+            color: #f8fafc;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            box-shadow: 0 24px 50px rgba(0, 0, 0, 0.55);
+        }
+
+        .modal-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+            padding-bottom: 10px;
+        }
+
+        .modal-title {
+            font-size: 17px;
+            font-weight: 800;
+        }
+
+        .close-btn {
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            background: rgba(255, 255, 255, 0.1);
+            color: #ffffff;
+            font-weight: 800;
+            cursor: pointer;
+        }
+
+        .modal-body {
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            padding-right: 2px;
+        }
+
+        .tab-row {
+            display: flex;
+            gap: 8px;
+        }
+
+        .tab-btn {
+            flex: 1;
+            padding: 8px;
+            border-radius: 12px;
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            background: rgba(255, 255, 255, 0.06);
+            color: #cbd5e1;
+            font-size: 12.5px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        .tab-btn.active {
+            background: #0ea5e9;
+            color: #ffffff;
+            border-color: #7dd3fc;
+        }
+
+        .item-card {
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 16px;
+            padding: 11px 13px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+        }
+
+        .item-info {
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+        }
+
+        .item-name {
+            font-size: 13.5px;
+            font-weight: 800;
+            color: #f8fafc;
+        }
+
+        .item-sub {
+            font-size: 11.5px;
+            color: #94a3b8;
+            line-height: 1.35;
+        }
+
+        .primary-btn {
+            background: linear-gradient(135deg, #0ea5e9, #2563eb);
+            color: #ffffff;
+            border: none;
+            border-radius: 12px;
+            padding: 8px 14px;
+            font-size: 12.5px;
+            font-weight: 800;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+
+        .primary-btn.unlock-btn {
+            background: linear-gradient(135deg, #f59e0b, #ea580c);
+        }
+
+        .primary-btn:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+        }
+
+        .sell-all-btn {
+            width: 100%;
+            padding: 11px;
+            border-radius: 14px;
+            border: none;
+            background: linear-gradient(135deg, #f59e0b, #d97706);
+            color: #ffffff;
+            font-size: 14px;
+            font-weight: 800;
+            cursor: pointer;
+        }
+
+        .rarity-Common { color: #cbd5e1; }
+        .rarity-Uncommon { color: #4ade80; }
+        .rarity-Rare { color: #38bdf8; }
+        .rarity-Legendary { color: #facc15; }
+        .rarity-Boss { color: #fb7185; text-shadow: 0 0 8px rgba(244, 63, 94, 0.6); }
+
+        /* Start Screen Overlay */
+        #start-screen {
+            position: fixed;
+            inset: 0;
+            z-index: 50;
+            background: radial-gradient(circle at center, rgba(15, 23, 42, 0.45), rgba(2, 6, 23, 0.82));
+            backdrop-filter: blur(6px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+
+        .start-card {
+            max-width: 440px;
+            width: 100%;
+            background: rgba(15, 23, 42, 0.88);
+            border: 1px solid rgba(255, 255, 255, 0.24);
+            border-radius: 28px;
+            padding: 26px 22px;
+            text-align: center;
+            color: #f8fafc;
+            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+        }
+
+        .start-title {
+            font-size: 28px;
+            font-weight: 900;
+            background: linear-gradient(135deg, #fde047, #fb923c, #f472b6);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .start-desc {
+            font-size: 13.5px;
+            line-height: 1.5;
+            color: #cbd5e1;
+        }
+
+        .start-hints {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            text-align: left;
+            font-size: 12px;
+            background: rgba(255, 255, 255, 0.06);
+            padding: 12px;
+            border-radius: 16px;
+        }
+
+        #start-btn {
+            padding: 14px 22px;
+            border-radius: 999px;
+            border: none;
+            background: linear-gradient(135deg, #f97316, #ec4899);
+            color: #ffffff;
+            font-size: 16px;
+            font-weight: 900;
+            cursor: pointer;
+            box-shadow: 0 12px 28px rgba(236, 72, 153, 0.45);
+        }
+
+        /* Flight Black Fade Overlay */
+        #flight-overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 60;
+            background: #020617;
+            color: #f8fafc;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 12px;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.8s ease;
+        }
+
+        #flight-overlay.active {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        @media (max-width: 780px) {
+            #top-hud {
+                grid-template-columns: 1fr;
+                justify-items: center;
+            }
+            .hud-col-left, .hud-col-right {
+                justify-content: center;
+            }
+            #notif-stack {
+                top: calc(max(14px, env(safe-area-inset-top)) + 136px);
+            }
+        }
+
+        @media (max-width: 480px) {
+            #joystick-zone {
+                left: 14px;
+                bottom: 20px;
+                width: 126px;
+                height: 126px;
+            }
+            #joystick-base {
+                width: 118px;
+                height: 118px;
+            }
+            #action-cluster {
+                right: 14px;
+                bottom: 20px;
+            }
+            #action-btn {
+                width: 96px;
+                height: 96px;
+            }
+            #reel-gauge-container {
+                bottom: 22px;
+                width: clamp(160px, 38vw, 210px);
+                padding: 9px 11px;
+            }
+            .gauge-label {
+                font-size: 10.5px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <canvas id="game-canvas"></canvas>
+    <div id="look-zone"></div>
+    <div id="crosshair"></div>
+
+    <!-- Top 3-Column HUD -->
+    <div id="top-hud">
+        <div class="hud-col-left">
+            <div class="hud-pill static-pill" id="location-pill">
+                <span id="location-icon">🏝️</span>
+                <span id="location-name">Sunlit Cove</span>
+            </div>
+            <div class="hud-pill static-pill boss-pill-uncaught" id="boss-status-pill">
+                <span>👑</span>
+                <span id="boss-status-text">Boss: Uncaught</span>
+            </div>
+            <div class="hud-pill static-pill" id="compass-pill">
+                <span>🧭</span>
+                <span id="shack-compass">Shack • 54m</span>
+            </div>
+        </div>
+
+        <!-- Lo-Fi Radio Capsule -->
+        <div id="radio-hud">
+            <div class="vinyl-disc" id="vinyl-disc"></div>
+            <div class="radio-meta">
+                <span class="radio-station">Lo-Fi Beats FM</span>
+                <span class="radio-track" id="radio-track-name">Sunset Pier • 80 BPM</span>
+            </div>
+            <div class="eq-bars" id="eq-bars">
+                <div class="eq-bar"></div>
+                <div class="eq-bar"></div>
+                <div class="eq-bar"></div>
+                <div class="eq-bar"></div>
+            </div>
+            <div class="radio-controls">
+                <button class="radio-btn" id="radio-play-btn" title="Play/Pause">▶</button>
+                <button class="radio-btn" id="radio-next-btn" title="Next Beat">⏭</button>
+                <button class="radio-btn" id="radio-mute-btn" title="Mute/Unmute">🔊</button>
+            </div>
+        </div>
+
+        <div class="hud-col-right">
+            <div class="hud-pill static-pill" id="coins-pill">
+                <span>🪙</span>
+                <span id="coin-count">0</span>
+            </div>
+            <button class="hud-pill" id="bucket-btn">
+                <span>🪣</span>
+                <span>Bucket (<span id="bucket-count">0</span>)</span>
+            </button>
+            <button class="hud-pill" id="bounty-btn">
+                <span>📜</span>
+                <span>Bounties</span>
+            </button>
+            <button class="hud-pill" id="sky-btn">
+                <span id="sky-icon">🌅</span>
+                <span id="sky-label">Sunset</span>
+            </button>
+            <button class="hud-pill" id="save-btn" title="Save Game Progress">
+                <span>💾</span>
+                <span id="save-label">Save</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Notification Stack -->
+    <div id="notif-stack">
+        <div id="status-banner">Walk to the pier or shore and tap CAST!</div>
+        <div id="catch-toast"></div>
+    </div>
+
+    <!-- Proximity Action Buttons -->
+    <button class="context-btn" id="shack-prompt-btn">🏠 Enter Tackle Shack</button>
+    <button class="context-btn" id="plane-prompt-btn">🛩️ Seaplane Archipelago Chart</button>
+    <button class="context-btn" id="cut-hole-btn">🪓 CUT ICE HOLE</button>
+    <button id="skip-arrival-btn">⏭ Skip Arrival</button>
+
+    <!-- Bottom-Left Touch Joystick -->
+    <div id="joystick-zone">
+        <div id="joystick-base">
+            <div id="joystick-stick"></div>
+        </div>
+    </div>
+
+    <!-- Bottom-Middle Reel Tension & Progress HUD -->
+    <div id="reel-gauge-container">
+        <div class="gauge-label">
+            <span>LINE TENSION</span>
+            <span id="tension-pct">20%</span>
+        </div>
+        <div class="gauge-bar-bg">
+            <div id="reel-tension-fill"></div>
+        </div>
+        <div class="gauge-label">
+            <span>CATCH PROGRESS</span>
+            <span id="progress-pct">0%</span>
+        </div>
+        <div class="gauge-bar-bg">
+            <div id="reel-progress-fill"></div>
+        </div>
+    </div>
+
+    <!-- Bottom-Right Action Button -->
+    <div id="action-cluster">
+        <button id="action-btn">
+            <span id="action-icon">🎣</span>
+            <span id="action-text">CAST</span>
+        </button>
+    </div>
+
+    <!-- Fish Bucket & Species Guide Modal -->
+    <div class="modal-backdrop" id="bucket-modal">
+        <div class="modal-card">
+            <div class="modal-header">
+                <div class="modal-title">🪣 Fish Bucket & Species Guide</div>
+                <button class="close-btn" id="close-bucket-btn">✕</button>
+            </div>
+            <div class="tab-row">
+                <button class="tab-btn active" id="tab-bucket-btn">Caught Fish</button>
+                <button class="tab-btn" id="tab-guide-btn">Species Guide (161)</button>
+            </div>
+            <div class="modal-body" id="bucket-modal-body"></div>
+            <button class="sell-all-btn" id="sell-all-btn">Sell All Fish (0 🪙)</button>
+        </div>
+    </div>
+
+    <!-- Tackle Shack Modal -->
+    <div class="modal-backdrop" id="shop-modal">
+        <div class="modal-card">
+            <div class="modal-header">
+                <div class="modal-title" id="shop-modal-title">🏠 Lighthouse Tackle Shack</div>
+                <button class="close-btn" id="close-shop-btn">✕</button>
+            </div>
+            <div class="tab-row">
+                <button class="tab-btn active" id="tab-rods-btn">🎣 Fishing Rods</button>
+                <button class="tab-btn" id="tab-bait-btn">🪱 Bait & Lures</button>
+            </div>
+            <div class="modal-body" id="shop-modal-body"></div>
+        </div>
+    </div>
+
+    <!-- Seaplane Archipelago Chart Modal -->
+    <div class="modal-backdrop" id="plane-modal">
+        <div class="modal-card">
+            <div class="modal-header">
+                <div class="modal-title">🛩️ Seaplane Archipelago Chart</div>
+                <button class="close-btn" id="close-plane-btn">✕</button>
+            </div>
+            <div style="font-size:12px;color:#cbd5e1;background:rgba(255,255,255,0.06);border-radius:12px;padding:9px 12px;line-height:1.4;">
+                Explore <b>5 Islands</b> strictly one at a time! To chart the next island, capture the current island's <b>👑 Boss Fish</b> and pay the <b>5,000 🪙</b> expedition fee.
+            </div>
+            <div class="modal-body" id="plane-modal-body"></div>
+        </div>
+    </div>
+
+    <!-- Angler Bounties Modal -->
+    <div class="modal-backdrop" id="bounty-modal">
+        <div class="modal-card">
+            <div class="modal-header">
+                <div class="modal-title">📜 Coastal Angler Bounties</div>
+                <button class="close-btn" id="close-bounty-btn">✕</button>
+            </div>
+            <div id="bounty-timer-bar" style="font-size:12px;color:#38bdf8;font-weight:700;display:flex;justify-content:space-between;align-items:center;background:rgba(56,189,248,0.12);border:1px solid rgba(56,189,248,0.28);border-radius:12px;padding:7px 11px;">
+                <span>Active Bounties (3 / 3)</span>
+                <span id="bounty-refresh-timer">🔄 Refreshes in 10:00</span>
+            </div>
+            <div class="modal-body" id="bounty-modal-body"></div>
+        </div>
+    </div>
+
+    <!-- Start Screen -->
+    <div id="start-screen">
+        <div class="start-card">
+            <div class="start-title">Sunlit Cove 3D</div>
+            <p class="start-desc">5-Island Archipelago Touch Fishing with Boss Leviathans, 161 Species, 10 Rods & Live Lo-Fi Beats.</p>
+            <div class="start-hints">
+                <div>🕹️ <b>Bottom-Left:</b> Move & Walk</div>
+                <div>👆 <b>Right Screen:</b> Drag to Look</div>
+                <div>🎣 <b>Bottom-Right:</b> Cast & Hold Reel</div>
+                <div>👑 <b>Boss + 5,000 🪙:</b> Next Island</div>
+            </div>
+            <button id="start-btn">🎶 Drop Needle & Fish</button>
+        </div>
+    </div>
+
+    <!-- Seaplane Flight Fade Screen -->
+    <div id="flight-overlay">
+        <div id="flight-icon" style="font-size: 46px;">🛩️</div>
+        <div id="flight-title" style="font-size: 22px; font-weight: 900;">Flying to Frostpine Island...</div>
+        <div id="flight-sub" style="font-size: 13px; color: #94a3b8;">Cruising above the northern archipelago</div>
+    </div>
+
+    <script>
+    (function () {
+        // ==========================================
+        // 1. PROCEDURAL LO-FI HIP-HOP / RAP AUDIO
+        // ==========================================
+        class LofiAudioEngine {
+            constructor() {
+                this.ctx = null;
+                this.masterGain = null;
+                this.musicGain = null;
+                this.sfxGain = null;
+                this.isPlaying = false;
+                this.isMuted = false;
+                this.trackIndex = 0;
+                this.step = 0;
+                this.timerId = null;
+                this.activeNodes = [];
+                this.tracks = [
+                    {
+                        name: 'Sunset Pier • 80 BPM',
+                        bpm: 80,
+                        chords: [
+                            [261.63, 329.63, 392.00, 493.88], // Cmaj7
+                            [220.00, 261.63, 329.63, 392.00], // Am7
+                            [174.61, 220.00, 261.63, 329.63], // Fmaj7
+                            [196.00, 246.94, 293.66, 349.23]  // G7
+                        ],
+                        bass: [65.41, 55.00, 43.65, 49.00]
+                    },
+                    {
+                        name: 'Cove Drifter • 84 BPM',
+                        bpm: 84,
+                        chords: [
+                            [293.66, 349.23, 440.00, 523.25], // Dm7
+                            [196.00, 246.94, 293.66, 349.23], // G7
+                            [261.63, 329.63, 392.00, 493.88], // Cmaj7
+                            [220.00, 261.63, 329.63, 415.30]  // Am(maj7)
+                        ],
+                        bass: [73.42, 49.00, 65.41, 55.00]
+                    },
+                    {
+                        name: 'Golden Tide • 76 BPM',
+                        bpm: 76,
+                        chords: [
+                            [246.94, 293.66, 369.99, 440.00], // Bm7
+                            [164.81, 196.00, 246.94, 293.66], // Em7
+                            [220.00, 277.18, 329.63, 392.00], // A7
+                            [293.66, 369.99, 440.00, 523.25]  // Dmaj7
+                        ],
+                        bass: [61.74, 41.20, 55.00, 73.42]
+                    }
+                ];
+            }
+
+            ensureContext() {
+                if (!this.ctx) {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    this.ctx = new AudioCtx();
+                    this.masterGain = this.ctx.createGain();
+                    this.masterGain.gain.value = 0.85;
+                    this.masterGain.connect(this.ctx.destination);
+
+                    this.musicGain = this.ctx.createGain();
+                    this.musicGain.gain.value = 0.42;
+                    this.musicGain.connect(this.masterGain);
+
+                    this.sfxGain = this.ctx.createGain();
+                    this.sfxGain.gain.value = 0.65;
+                    this.sfxGain.connect(this.masterGain);
+                }
+                if (this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+            }
+
+            trackNode(node, gainNode) {
+                this.activeNodes.push({ node, gainNode });
+                if (this.activeNodes.length > 48) {
+                    this.activeNodes.shift();
+                }
+            }
+
+            play() {
+                this.ensureContext();
+                if (this.isPlaying) return;
+                this.isPlaying = true;
+                this.scheduleStep();
+                this.updateRadioUI();
+            }
+
+            pause() {
+                this.isPlaying = false;
+                if (this.timerId) {
+                    clearTimeout(this.timerId);
+                    this.timerId = null;
+                }
+                if (this.ctx) {
+                    const now = this.ctx.currentTime;
+                    this.activeNodes.forEach(({ gainNode }) => {
+                        try {
+                            gainNode.gain.cancelScheduledValues(now);
+                            gainNode.gain.setTargetAtTime(0.0001, now, 0.015);
+                        } catch (e) {}
+                    });
+                    this.activeNodes = [];
+                }
+                this.updateRadioUI();
+            }
+
+            togglePlay() {
+                if (this.isPlaying) this.pause();
+                else this.play();
+            }
+
+            nextTrack() {
+                this.trackIndex = (this.trackIndex + 1) % this.tracks.length;
+                this.step = 0;
+                this.updateRadioUI();
+                if (!this.isPlaying) this.play();
+            }
+
+            toggleMute() {
+                this.ensureContext();
+                this.isMuted = !this.isMuted;
+                this.masterGain.gain.setTargetAtTime(this.isMuted ? 0 : 0.85, this.ctx.currentTime, 0.02);
+                this.updateRadioUI();
+            }
+
+            updateRadioUI() {
+                const track = this.tracks[this.trackIndex];
+                const nameEl = document.getElementById('radio-track-name');
+                const playBtn = document.getElementById('radio-play-btn');
+                const muteBtn = document.getElementById('radio-mute-btn');
+                const vinyl = document.getElementById('vinyl-disc');
+                if (nameEl) nameEl.textContent = track.name;
+                if (playBtn) playBtn.textContent = this.isPlaying ? '⏸' : '▶';
+                if (muteBtn) muteBtn.textContent = this.isMuted ? '🔇' : '🔊';
+                if (vinyl) vinyl.classList.toggle('spinning', this.isPlaying && !this.isMuted);
+            }
+
+            scheduleStep() {
+                if (!this.isPlaying) return;
+                const track = this.tracks[this.trackIndex];
+                const sixteenthSec = (60 / track.bpm) / 4;
+                const swing = (this.step % 2 === 1) ? sixteenthSec * 0.24 : 0;
+                const now = this.ctx.currentTime;
+
+                const barIndex = Math.floor(this.step / 16) % 4;
+                const stepInBar = this.step % 16;
+
+                if (stepInBar === 0) this.triggerRhodesChord(track.chords[barIndex], now, sixteenthSec * 14.5);
+                if (stepInBar === 0 || stepInBar === 7 || stepInBar === 10) this.triggerSubBass(track.bass[barIndex], now, sixteenthSec * 3.5);
+                if (stepInBar === 0 || stepInBar === 7 || stepInBar === 10) this.triggerKick(now);
+                if (stepInBar === 4 || stepInBar === 12) this.triggerSnare(now);
+                if (stepInBar % 2 === 0 || stepInBar === 15) this.triggerHat(now, stepInBar % 4 === 2 ? 0.08 : 0.045);
+
+                this.step = (this.step + 1) % 64;
+                this.timerId = setTimeout(() => this.scheduleStep(), (sixteenthSec + swing) * 1000);
+            }
+
+            triggerRhodesChord(freqs, time, dur) {
+                const filter = this.ctx.createBiquadFilter();
+                filter.type = 'lowpass';
+                filter.frequency.setValueAtTime(1150, time);
+                filter.connect(this.musicGain);
+
+                freqs.forEach((f, i) => {
+                    const osc = this.ctx.createOscillator();
+                    const g = this.ctx.createGain();
+                    osc.type = i % 2 === 0 ? 'triangle' : 'sine';
+                    osc.frequency.setValueAtTime(f + (Math.random() - 0.5) * 1.4, time);
+                    g.gain.setValueAtTime(0.001, time);
+                    g.gain.linearRampToValueAtTime(0.085, time + 0.06);
+                    g.gain.exponentialRampToValueAtTime(0.001, time + dur);
+                    osc.connect(g);
+                    g.connect(filter);
+                    osc.start(time);
+                    osc.stop(time + dur + 0.05);
+                    this.trackNode(osc, g);
+                });
+            }
+
+            triggerSubBass(freq, time, dur) {
+                const osc = this.ctx.createOscillator();
+                const g = this.ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(freq, time);
+                g.gain.setValueAtTime(0.001, time);
+                g.gain.linearRampToValueAtTime(0.24, time + 0.03);
+                g.gain.exponentialRampToValueAtTime(0.001, time + dur);
+                osc.connect(g);
+                g.connect(this.musicGain);
+                osc.start(time);
+                osc.stop(time + dur + 0.04);
+                this.trackNode(osc, g);
+            }
+
+            triggerKick(time) {
+                const osc = this.ctx.createOscillator();
+                const g = this.ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(125, time);
+                osc.frequency.exponentialRampToValueAtTime(42, time + 0.14);
+                g.gain.setValueAtTime(0.38, time);
+                g.gain.exponentialRampToValueAtTime(0.001, time + 0.22);
+                osc.connect(g);
+                g.connect(this.musicGain);
+                osc.start(time);
+                osc.stop(time + 0.24);
+                this.trackNode(osc, g);
+            }
+
+            triggerSnare(time) {
+                const bufferSize = this.ctx.sampleRate * 0.14;
+                const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+
+                const noise = this.ctx.createBufferSource();
+                noise.buffer = buffer;
+
+                const filter = this.ctx.createBiquadFilter();
+                filter.type = 'bandpass';
+                filter.frequency.value = 1450;
+
+                const g = this.ctx.createGain();
+                g.gain.setValueAtTime(0.18, time);
+                g.gain.exponentialRampToValueAtTime(0.001, time + 0.14);
+
+                noise.connect(filter);
+                filter.connect(g);
+                g.connect(this.musicGain);
+                noise.start(time);
+                this.trackNode(noise, g);
+            }
+
+            triggerHat(time, vol) {
+                const bufferSize = this.ctx.sampleRate * 0.045;
+                const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+
+                const noise = this.ctx.createBufferSource();
+                noise.buffer = buffer;
+
+                const filter = this.ctx.createBiquadFilter();
+                filter.type = 'highpass';
+                filter.frequency.value = 6500;
+
+                const g = this.ctx.createGain();
+                g.gain.setValueAtTime(vol, time);
+                g.gain.exponentialRampToValueAtTime(0.001, time + 0.045);
+
+                noise.connect(filter);
+                filter.connect(g);
+                g.connect(this.musicGain);
+                noise.start(time);
+                this.trackNode(noise, g);
+            }
+
+            playTone(freqStart, freqEnd, dur, type = 'sine', vol = 0.2) {
+                this.ensureContext();
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const g = this.ctx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(freqStart, now);
+                osc.frequency.exponentialRampToValueAtTime(freqEnd, now + dur);
+                g.gain.setValueAtTime(vol, now);
+                g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+                osc.connect(g);
+                g.connect(this.sfxGain);
+                osc.start(now);
+                osc.stop(now + dur + 0.02);
+            }
+
+            playCast() { this.playTone(320, 680, 0.22, 'triangle', 0.18); }
+            playSplash() { this.playTone(220, 85, 0.26, 'sine', 0.24); }
+            playBite() {
+                this.playTone(580, 880, 0.12, 'triangle', 0.25);
+                setTimeout(() => this.playTone(740, 1040, 0.16, 'triangle', 0.25), 110);
+            }
+            playBossHook() {
+                [146.83, 220.00, 293.66, 440.00].forEach((f, idx) => {
+                    setTimeout(() => this.playTone(f, f * 1.04, 0.28, 'sawtooth', 0.22), idx * 65);
+                });
+            }
+            playReelTick() { this.playTone(460, 520, 0.04, 'square', 0.06); }
+            playSnap() { this.playTone(340, 70, 0.3, 'sawtooth', 0.28); }
+            playIceCut() { this.playTone(180, 95, 0.35, 'sawtooth', 0.24); }
+            playCoin() {
+                this.playTone(987.77, 987.77, 0.09, 'sine', 0.22);
+                setTimeout(() => this.playTone(1318.51, 1318.51, 0.2, 'sine', 0.22), 80);
+            }
+            playCatch() {
+                [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
+                    setTimeout(() => this.playTone(f, f * 1.02, 0.22, 'triangle', 0.22), idx * 75);
+                });
+            }
+            playBossCatch() {
+                [261.63, 329.63, 392.00, 523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
+                    setTimeout(() => this.playTone(f, f * 1.03, 0.28, 'triangle', 0.26), idx * 70);
+                });
+            }
+        }
+
+        const audioEngine = new LofiAudioEngine();
+
+        // ==========================================
+        // 2. ISLAND CONFIGS, BOSSES, FISH & RODS
+        // ==========================================
+        const ISLAND_ORDER = ['sunlit', 'frostpine', 'volcanic', 'mayan', 'atlantis'];
+
+        const ISLANDS = {
+            sunlit: {
+                id: 'sunlit',
+                index: 0,
+                name: 'Sunlit Cove',
+                icon: '🏝️',
+                shopTitle: '🏠 Lighthouse Tackle Shack',
+                shopPrompt: '🏠 Enter Tackle Shack',
+                compassLabel: 'Shack',
+                bossId: 'sunlit_boss',
+                bossName: 'Sovereign Sun-Scale Leviathan',
+                unlockCost: 0,
+                recommendedStrength: 1.0,
+                difficulty: { tensionMult: 1.0, progressResist: 1.0, slipBack: 0.05 },
+                fogColor: 0xfdba74,
+                flightSub: 'Returning to warm golden-hour shores'
+            },
+            frostpine: {
+                id: 'frostpine',
+                index: 1,
+                name: 'Frostpine Island',
+                icon: '❄️',
+                shopTitle: '❄️ Frostpine Arctic Tackle Shop',
+                shopPrompt: '❄️ Enter Arctic Tackle Shop',
+                compassLabel: 'Tackle',
+                bossId: 'frostpine_boss',
+                bossName: 'Cryo-Abyssal Frost Wyrm',
+                unlockCost: 5000,
+                recommendedStrength: 3.0,
+                difficulty: { tensionMult: 2.35, progressResist: 1.75, slipBack: 0.14 },
+                fogColor: 0xe0f2fe,
+                flightSub: 'Preparing ice auger for frozen lake fishing'
+            },
+            volcanic: {
+                id: 'volcanic',
+                index: 2,
+                name: 'Ignis Caldera',
+                icon: '🌋',
+                shopTitle: '🌋 Magma Forge Tackle Shop',
+                shopPrompt: '🌋 Enter Magma Forge Shop',
+                compassLabel: 'Forge',
+                bossId: 'volcanic_boss',
+                bossName: 'Ignis Magma Behemoth',
+                unlockCost: 5000,
+                recommendedStrength: 5.5,
+                difficulty: { tensionMult: 3.55, progressResist: 2.50, slipBack: 0.22 },
+                fogColor: 0x451a03,
+                flightSub: 'Descending into steaming volcanic basalt waters'
+            },
+            mayan: {
+                id: 'mayan',
+                index: 3,
+                name: 'Xibalba Cenote',
+                icon: '🏛️',
+                shopTitle: '🏛️ Jade Temple Tackle Outpost',
+                shopPrompt: '🏛️ Enter Jade Temple Outpost',
+                compassLabel: 'Temple',
+                bossId: 'mayan_boss',
+                bossName: 'Quetzalcoatl Jade Serpent',
+                unlockCost: 5000,
+                recommendedStrength: 7.4,
+                difficulty: { tensionMult: 4.95, progressResist: 3.40, slipBack: 0.30 },
+                fogColor: 0x064e3b,
+                flightSub: 'Touching down beside ancient Mayan temple steps'
+            },
+            atlantis: {
+                id: 'atlantis',
+                index: 4,
+                name: 'Sunken Atlantis',
+                icon: '🔱',
+                shopTitle: '🔱 Orichalcum Trident Tackle Armory',
+                shopPrompt: '🔱 Enter Trident Tackle Armory',
+                compassLabel: 'Armory',
+                bossId: 'atlantis_boss',
+                bossName: 'Chronos Astral Kraken',
+                unlockCost: 5000,
+                recommendedStrength: 9.8,
+                difficulty: { tensionMult: 6.60, progressResist: 4.50, slipBack: 0.40 },
+                fogColor: 0x1e1b4b,
+                flightSub: 'Landing among luminous marble columns of Atlantis'
+            }
+        };
+
+        const FISH_SPECIES = [
+            // ==========================================
+            // SUNLIT COVE (50 Regular + 1 Boss = 51)
+            // ==========================================
+            { id: 'sand_perch', name: 'Golden Sand Perch', island: 'sunlit', rarity: 'Common', minW: 0.8, maxW: 2.4, baseVal: 14, color: 0xf59e0b, belly: 0xfef3c7, scale: 0.85 },
+            { id: 'bay_sardine', name: 'Silver Bay Sardine', island: 'sunlit', rarity: 'Common', minW: 0.4, maxW: 1.3, baseVal: 11, color: 0x94a3b8, belly: 0xf8fafc, scale: 0.72 },
+            { id: 'cove_snapper', name: 'Coral Mangrove Snapper', island: 'sunlit', rarity: 'Common', minW: 1.5, maxW: 4.2, baseVal: 18, color: 0xf87171, belly: 0xffedd5, scale: 0.95 },
+            { id: 'sun_clown', name: 'Sunburst Reef Clown', island: 'sunlit', rarity: 'Common', minW: 0.5, maxW: 1.6, baseVal: 15, color: 0xf97316, belly: 0xffffff, scale: 0.78 },
+            { id: 'stripe_grunt', name: 'Striped Lagoon Grunt', island: 'sunlit', rarity: 'Common', minW: 0.7, maxW: 2.1, baseVal: 13, color: 0x38bdf8, belly: 0xfef08a, scale: 0.82 },
+            { id: 'sea_bream', name: 'Silver-Fin Sea Bream', island: 'sunlit', rarity: 'Common', minW: 1.0, maxW: 2.9, baseVal: 16, color: 0xcbd5e1, belly: 0xffffff, scale: 0.88 },
+            { id: 'harbor_mullet', name: 'Jumping Harbor Mullet', island: 'sunlit', rarity: 'Common', minW: 1.2, maxW: 3.4, baseVal: 17, color: 0x64748b, belly: 0xf1f5f9, scale: 0.92 },
+            { id: 'reef_damselfish', name: 'Azure Reef Damselfish', island: 'sunlit', rarity: 'Common', minW: 0.3, maxW: 1.1, baseVal: 12, color: 0x2563eb, belly: 0x93c5fd, scale: 0.70 },
+            { id: 'painted_goby', name: 'Painted Tidepool Goby', island: 'sunlit', rarity: 'Common', minW: 0.4, maxW: 1.4, baseVal: 14, color: 0xd97706, belly: 0xfde68a, scale: 0.74 },
+            { id: 'coastal_croaker', name: 'Golden Coastal Croaker', island: 'sunlit', rarity: 'Common', minW: 1.1, maxW: 3.2, baseVal: 17, color: 0xeab308, belly: 0xfef9c3, scale: 0.90 },
+            { id: 'surf_perch', name: 'Barred Surf Perch', island: 'sunlit', rarity: 'Common', minW: 0.9, maxW: 2.6, baseVal: 15, color: 0x94a3b8, belly: 0xe2e8f0, scale: 0.86 },
+            { id: 'neon_chromis', name: 'Blue-Green Reef Chromis', island: 'sunlit', rarity: 'Common', minW: 0.3, maxW: 1.0, baseVal: 12, color: 0x06b6d4, belly: 0xa5f3fc, scale: 0.68 },
+            { id: 'sandy_flounder', name: 'Speckled Cove Flounder', island: 'sunlit', rarity: 'Common', minW: 1.3, maxW: 3.5, baseVal: 18, color: 0xa16207, belly: 0xfef3c7, scale: 0.92 },
+            { id: 'pearl_porgy', name: 'Pearly Pinfish Porgy', island: 'sunlit', rarity: 'Common', minW: 0.8, maxW: 2.3, baseVal: 14, color: 0xd1d5db, belly: 0xfef08a, scale: 0.82 },
+            { id: 'tidal_blenny', name: 'Crested Tidepool Blenny', island: 'sunlit', rarity: 'Common', minW: 0.4, maxW: 1.2, baseVal: 13, color: 0xb45309, belly: 0xffedd5, scale: 0.72 },
+            { id: 'yellowtail_scad', name: 'Yellowtail Coastal Scad', island: 'sunlit', rarity: 'Common', minW: 0.7, maxW: 2.0, baseVal: 15, color: 0x3b82f6, belly: 0xfde047, scale: 0.80 },
+            { id: 'coral_cardinal', name: 'Ruby Reef Cardinalfish', island: 'sunlit', rarity: 'Common', minW: 0.4, maxW: 1.3, baseVal: 14, color: 0xef4444, belly: 0xfecaca, scale: 0.74 },
+            { id: 'lagoon_mojarra', name: 'Silver Lagoon Mojarra', island: 'sunlit', rarity: 'Common', minW: 0.6, maxW: 1.8, baseVal: 13, color: 0xe2e8f0, belly: 0xffffff, scale: 0.78 },
+            { id: 'emerald_wrasse', name: 'Emerald Kelp Wrasse', island: 'sunlit', rarity: 'Uncommon', minW: 2.2, maxW: 5.8, baseVal: 32, color: 0x10b981, belly: 0xd1fae5, scale: 1.05 },
+            { id: 'cobalt_mackerel', name: 'Cobalt King Mackerel', island: 'sunlit', rarity: 'Uncommon', minW: 4.0, maxW: 10.5, baseVal: 42, color: 0x0284c7, belly: 0xe0f2fe, scale: 1.2 },
+            { id: 'amber_jack', name: 'Sunset Amberjack', island: 'sunlit', rarity: 'Uncommon', minW: 5.5, maxW: 13.0, baseVal: 48, color: 0xd97706, belly: 0xfef08a, scale: 1.25 },
+            { id: 'parrot_fish', name: 'Rainbow Coral Parrotfish', island: 'sunlit', rarity: 'Uncommon', minW: 2.8, maxW: 7.2, baseVal: 36, color: 0x14b8a6, belly: 0xf472b6, scale: 1.12 },
+            { id: 'trigger_fish', name: 'Queen Reef Triggerfish', island: 'sunlit', rarity: 'Uncommon', minW: 2.4, maxW: 6.4, baseVal: 35, color: 0x6366f1, belly: 0xfde047, scale: 1.08 },
+            { id: 'red_drum', name: 'Copper Red Drum', island: 'sunlit', rarity: 'Uncommon', minW: 4.5, maxW: 11.8, baseVal: 45, color: 0xea580c, belly: 0xffedd5, scale: 1.24 },
+            { id: 'spanish_mackerel', name: 'Spotted Spanish Mackerel', island: 'sunlit', rarity: 'Uncommon', minW: 3.6, maxW: 9.2, baseVal: 40, color: 0x0ea5e9, belly: 0xf8fafc, scale: 1.18 },
+            { id: 'mangrove_jack', name: 'Ruby Mangrove Jack', island: 'sunlit', rarity: 'Uncommon', minW: 3.2, maxW: 8.5, baseVal: 39, color: 0xdc2626, belly: 0xfecaca, scale: 1.15 },
+            { id: 'pompano', name: 'Golden Permit Pompano', island: 'sunlit', rarity: 'Uncommon', minW: 3.8, maxW: 9.6, baseVal: 44, color: 0xfbbf24, belly: 0xffffff, scale: 1.18 },
+            { id: 'french_angelfish', name: 'Gilded Reef Angelfish', island: 'sunlit', rarity: 'Uncommon', minW: 2.1, maxW: 5.4, baseVal: 34, color: 0x1e293b, belly: 0xfacc15, scale: 1.04 },
+            { id: 'mutton_snapper', name: 'Rosy Mutton Snapper', island: 'sunlit', rarity: 'Uncommon', minW: 4.2, maxW: 10.8, baseVal: 46, color: 0xf43f5e, belly: 0xffe4e6, scale: 1.22 },
+            { id: 'spotted_seatrout', name: 'Speckled Estuary Seatrout', island: 'sunlit', rarity: 'Uncommon', minW: 3.0, maxW: 7.8, baseVal: 38, color: 0x64748b, belly: 0xf1f5f9, scale: 1.14 },
+            { id: 'blue_runner', name: 'Electric Blue Runner', island: 'sunlit', rarity: 'Uncommon', minW: 3.4, maxW: 8.6, baseVal: 41, color: 0x2563eb, belly: 0xdbeafe, scale: 1.16 },
+            { id: 'hogfish_wrasse', name: 'Coral Reef Hogfish', island: 'sunlit', rarity: 'Uncommon', minW: 3.9, maxW: 9.4, baseVal: 43, color: 0xfb7185, belly: 0xffedd5, scale: 1.18 },
+            { id: 'yellowtail_snapper', name: 'Sunburst Yellowtail Snapper', island: 'sunlit', rarity: 'Uncommon', minW: 2.9, maxW: 7.4, baseVal: 37, color: 0xeab308, belly: 0xfef9c3, scale: 1.12 },
+            { id: 'crimson_tuna', name: 'Crimson Bluefin Tuna', island: 'sunlit', rarity: 'Rare', minW: 12.0, maxW: 28.0, baseVal: 95, color: 0x1d4ed8, belly: 0xdbeafe, scale: 1.48 },
+            { id: 'opal_mahi', name: 'Opal Dorado Mahi', island: 'sunlit', rarity: 'Rare', minW: 9.0, maxW: 21.0, baseVal: 85, color: 0x14b8a6, belly: 0xfef08a, scale: 1.4 },
+            { id: 'great_barracuda', name: 'Silver Great Barracuda', island: 'sunlit', rarity: 'Rare', minW: 10.5, maxW: 24.5, baseVal: 90, color: 0x475569, belly: 0xf8fafc, scale: 1.52 },
+            { id: 'wahoo', name: 'Tiger-Striped Wahoo', island: 'sunlit', rarity: 'Rare', minW: 13.0, maxW: 30.0, baseVal: 102, color: 0x1e40af, belly: 0xdbeafe, scale: 1.55 },
+            { id: 'rooster_fish', name: 'Crested Baja Roosterfish', island: 'sunlit', rarity: 'Rare', minW: 11.5, maxW: 26.0, baseVal: 96, color: 0x0284c7, belly: 0xfef08a, scale: 1.48 },
+            { id: 'giant_trevally', name: 'Bronze Giant Trevally', island: 'sunlit', rarity: 'Rare', minW: 14.0, maxW: 32.0, baseVal: 108, color: 0x78716c, belly: 0xe7e5e4, scale: 1.54 },
+            { id: 'napoleon_wrasse', name: 'Royal Humphead Wrasse', island: 'sunlit', rarity: 'Rare', minW: 15.0, maxW: 34.0, baseVal: 115, color: 0x059669, belly: 0xa7f3d0, scale: 1.58 },
+            { id: 'blackfin_tuna', name: 'Obsidian Blackfin Tuna', island: 'sunlit', rarity: 'Rare', minW: 11.0, maxW: 25.5, baseVal: 92, color: 0x1e1b4b, belly: 0xfde047, scale: 1.46 },
+            { id: 'cobia_king', name: 'Striped Harbor Cobia', island: 'sunlit', rarity: 'Rare', minW: 13.5, maxW: 31.0, baseVal: 105, color: 0x57534e, belly: 0xf5f5f4, scale: 1.54 },
+            { id: 'african_pompano', name: 'Mirror-Fin African Pompano', island: 'sunlit', rarity: 'Rare', minW: 12.0, maxW: 27.5, baseVal: 98, color: 0x38bdf8, belly: 0xffffff, scale: 1.50 },
+            { id: 'red_grouper', name: 'Scarlet Coral Grouper', island: 'sunlit', rarity: 'Rare', minW: 14.5, maxW: 33.0, baseVal: 112, color: 0xb91c1c, belly: 0xfee2e2, scale: 1.56 },
+            { id: 'rainbow_runner', name: 'Prismatic Rainbow Runner', island: 'sunlit', rarity: 'Rare', minW: 9.5, maxW: 22.0, baseVal: 88, color: 0x0d9488, belly: 0xfef08a, scale: 1.44 },
+            { id: 'celestial_marlin', name: 'Celestial Golden Marlin', island: 'sunlit', rarity: 'Legendary', minW: 28.0, maxW: 65.0, baseVal: 240, color: 0xfacc15, belly: 0xffffff, scale: 1.85 },
+            { id: 'sunlit_sailfish', name: 'Sapphire Pacific Sailfish', island: 'sunlit', rarity: 'Legendary', minW: 32.0, maxW: 72.0, baseVal: 265, color: 0x2563eb, belly: 0xfef08a, scale: 1.92 },
+            { id: 'solstice_opah', name: 'Crimson Solstice Moonfish', island: 'sunlit', rarity: 'Legendary', minW: 30.0, maxW: 68.0, baseVal: 255, color: 0xf43f5e, belly: 0xfde047, scale: 1.88 },
+            { id: 'imperial_swordfish', name: 'Imperial Starlight Swordfish', island: 'sunlit', rarity: 'Legendary', minW: 35.0, maxW: 76.0, baseVal: 280, color: 0x312e81, belly: 0xe0e7ff, scale: 1.95 },
+            { id: 'sunburst_tarpon', name: 'Sovereign Silver Tarpon', island: 'sunlit', rarity: 'Legendary', minW: 31.0, maxW: 70.0, baseVal: 260, color: 0xe2e8f0, belly: 0xfef08a, scale: 1.90 },
+            { id: 'sunlit_boss', name: 'Sovereign Sun-Scale Leviathan', island: 'sunlit', rarity: 'Boss', minW: 85.0, maxW: 120.0, baseVal: 1200, color: 0xfacc15, belly: 0xfef08a, scale: 2.35 },
+
+            // ==========================================
+            // FROSTPINE ISLAND (46 Regular + 1 Boss = 47)
+            // ==========================================
+            { id: 'frost_smelt', name: 'Silver Frost Smelt', island: 'frostpine', rarity: 'Common', minW: 0.6, maxW: 1.9, baseVal: 26, color: 0xcbd5e1, belly: 0xffffff, scale: 0.8 },
+            { id: 'arctic_grayling', name: 'Arctic Sailfin Grayling', island: 'frostpine', rarity: 'Common', minW: 1.4, maxW: 3.6, baseVal: 34, color: 0x38bdf8, belly: 0xf0f9ff, scale: 0.95 },
+            { id: 'polar_cod', name: 'Boreal Polar Cod', island: 'frostpine', rarity: 'Common', minW: 0.9, maxW: 2.5, baseVal: 29, color: 0x94a3b8, belly: 0xf8fafc, scale: 0.86 },
+            { id: 'ice_sculpin', name: 'Spiny Ice Sculpin', island: 'frostpine', rarity: 'Common', minW: 0.7, maxW: 2.0, baseVal: 27, color: 0x64748b, belly: 0xe2e8f0, scale: 0.82 },
+            { id: 'frost_cisco', name: 'Glacier Lake Cisco', island: 'frostpine', rarity: 'Common', minW: 0.8, maxW: 2.2, baseVal: 28, color: 0xbae6fd, belly: 0xffffff, scale: 0.84 },
+            { id: 'tundra_whitefish', name: 'Tundra Broad Whitefish', island: 'frostpine', rarity: 'Common', minW: 1.6, maxW: 4.1, baseVal: 36, color: 0xe2e8f0, belly: 0xffffff, scale: 0.98 },
+            { id: 'snow_dace', name: 'Frosted Mountain Dace', island: 'frostpine', rarity: 'Common', minW: 0.5, maxW: 1.6, baseVal: 25, color: 0x7dd3fc, belly: 0xf0f9ff, scale: 0.78 },
+            { id: 'fjord_herring', name: 'Northern Fjord Herring', island: 'frostpine', rarity: 'Common', minW: 0.6, maxW: 1.8, baseVal: 26, color: 0x38bdf8, belly: 0xffffff, scale: 0.80 },
+            { id: 'arctic_capelin', name: 'Shimmering Arctic Capelin', island: 'frostpine', rarity: 'Common', minW: 0.4, maxW: 1.3, baseVal: 24, color: 0xcbd5e1, belly: 0xf8fafc, scale: 0.74 },
+            { id: 'ice_stickleback', name: 'Nine-Spined Ice Stickleback', island: 'frostpine', rarity: 'Common', minW: 0.3, maxW: 1.1, baseVal: 23, color: 0x93c5fd, belly: 0xf8fafc, scale: 0.70 },
+            { id: 'boreal_pollock', name: 'Silver Boreal Pollock', island: 'frostpine', rarity: 'Common', minW: 1.5, maxW: 3.9, baseVal: 35, color: 0x64748b, belly: 0xf1f5f9, scale: 0.94 },
+            { id: 'glacier_chub', name: 'Crystal Creek Glacier Chub', island: 'frostpine', rarity: 'Common', minW: 0.7, maxW: 2.1, baseVal: 27, color: 0xa5f3fc, belly: 0xffffff, scale: 0.82 },
+            { id: 'saffron_cod', name: 'Golden Arctic Saffron Cod', island: 'frostpine', rarity: 'Common', minW: 1.2, maxW: 3.2, baseVal: 31, color: 0xd97706, belly: 0xfef3c7, scale: 0.90 },
+            { id: 'frost_eelpout', name: 'Marbled Ice-Shelf Eelpout', island: 'frostpine', rarity: 'Common', minW: 1.0, maxW: 2.8, baseVal: 30, color: 0x475569, belly: 0xe2e8f0, scale: 0.88 },
+            { id: 'arctic_sandlance', name: 'Slender Arctic Sandlance', island: 'frostpine', rarity: 'Common', minW: 0.4, maxW: 1.4, baseVal: 25, color: 0x7dd3fc, belly: 0xffffff, scale: 0.76 },
+            { id: 'polar_flounder', name: 'Starry Polar Flounder', island: 'frostpine', rarity: 'Common', minW: 1.4, maxW: 3.7, baseVal: 33, color: 0x78716c, belly: 0xfafaf9, scale: 0.92 },
+            { id: 'glacial_burbot', name: 'Spotted Glacial Burbot', island: 'frostpine', rarity: 'Uncommon', minW: 3.5, maxW: 8.4, baseVal: 58, color: 0x64748b, belly: 0xe2e8f0, scale: 1.15 },
+            { id: 'arctic_char', name: 'Crimson Arctic Char', island: 'frostpine', rarity: 'Uncommon', minW: 4.2, maxW: 9.8, baseVal: 68, color: 0xe11d48, belly: 0xffe4e6, scale: 1.2 },
+            { id: 'dolly_varden', name: 'Spotted Dolly Varden', island: 'frostpine', rarity: 'Uncommon', minW: 3.8, maxW: 9.0, baseVal: 64, color: 0x0d9488, belly: 0xfecdd3, scale: 1.18 },
+            { id: 'inconnu_sheefish', name: 'Silver Inconnu Sheefish', island: 'frostpine', rarity: 'Uncommon', minW: 5.2, maxW: 12.5, baseVal: 74, color: 0xe2e8f0, belly: 0xffffff, scale: 1.26 },
+            { id: 'aurora_brook_trout', name: 'Aurora Borealis Brook Trout', island: 'frostpine', rarity: 'Uncommon', minW: 3.2, maxW: 7.8, baseVal: 62, color: 0x10b981, belly: 0xfbbf24, scale: 1.14 },
+            { id: 'ice_walleye', name: 'Glacial Gold-Eye Walleye', island: 'frostpine', rarity: 'Uncommon', minW: 4.0, maxW: 9.5, baseVal: 66, color: 0xca8a04, belly: 0xfef9c3, scale: 1.20 },
+            { id: 'permafrost_pike', name: 'Permafrost Northern Pike', island: 'frostpine', rarity: 'Uncommon', minW: 5.8, maxW: 14.0, baseVal: 78, color: 0x15803d, belly: 0xdcfce7, scale: 1.32 },
+            { id: 'frost_kokanee', name: 'Ruby Frost Kokanee Salmon', island: 'frostpine', rarity: 'Uncommon', minW: 3.4, maxW: 8.2, baseVal: 65, color: 0xe11d48, belly: 0xffe4e6, scale: 1.16 },
+            { id: 'arctic_coho', name: 'Silver-Tip Arctic Coho', island: 'frostpine', rarity: 'Uncommon', minW: 4.6, maxW: 11.0, baseVal: 70, color: 0x0284c7, belly: 0xf0f9ff, scale: 1.22 },
+            { id: 'glacier_splake', name: 'Hybrid Glacier Splake', island: 'frostpine', rarity: 'Uncommon', minW: 3.9, maxW: 9.2, baseVal: 66, color: 0x059669, belly: 0xfde68a, scale: 1.18 },
+            { id: 'boreal_sauger', name: 'Dusk-Eye Boreal Sauger', island: 'frostpine', rarity: 'Uncommon', minW: 3.3, maxW: 8.0, baseVal: 63, color: 0xa16207, belly: 0xfef3c7, scale: 1.15 },
+            { id: 'snow_cutthroat', name: 'Alpine Snow Cutthroat Trout', island: 'frostpine', rarity: 'Uncommon', minW: 3.6, maxW: 8.6, baseVal: 65, color: 0x14b8a6, belly: 0xfca5a5, scale: 1.16 },
+            { id: 'ice_haddock', name: 'Black-Line Ice Haddock', island: 'frostpine', rarity: 'Uncommon', minW: 4.4, maxW: 10.4, baseVal: 69, color: 0x64748b, belly: 0xffffff, scale: 1.20 },
+            { id: 'fjord_sea_trout', name: 'Chrome Fjord Sea Trout', island: 'frostpine', rarity: 'Uncommon', minW: 4.8, maxW: 11.5, baseVal: 72, color: 0x94a3b8, belly: 0xf8fafc, scale: 1.24 },
+            { id: 'crystal_trout', name: 'Crystal Lake Trout', island: 'frostpine', rarity: 'Rare', minW: 11.0, maxW: 24.0, baseVal: 135, color: 0x06b6d4, belly: 0xecfeff, scale: 1.45 },
+            { id: 'greenland_halibut', name: 'Deep-Fjord Greenland Halibut', island: 'frostpine', rarity: 'Rare', minW: 14.0, maxW: 32.0, baseVal: 148, color: 0x475569, belly: 0xf1f5f9, scale: 1.54 },
+            { id: 'arctic_wolffish', name: 'Cobalt Arctic Wolffish', island: 'frostpine', rarity: 'Rare', minW: 12.5, maxW: 28.0, baseVal: 142, color: 0x1d4ed8, belly: 0xbfdbfe, scale: 1.50 },
+            { id: 'glacial_chinook', name: 'Glacial King Chinook', island: 'frostpine', rarity: 'Rare', minW: 16.0, maxW: 36.0, baseVal: 158, color: 0x0284c7, belly: 0xe0f2fe, scale: 1.60 },
+            { id: 'white_sea_bass', name: 'Phantom Ice Sea Bass', island: 'frostpine', rarity: 'Rare', minW: 13.5, maxW: 30.0, baseVal: 146, color: 0x818cf8, belly: 0xeef2ff, scale: 1.52 },
+            { id: 'boreal_lingcod', name: 'Marbled Boreal Lingcod', island: 'frostpine', rarity: 'Rare', minW: 15.0, maxW: 33.0, baseVal: 152, color: 0x0f766e, belly: 0xccfbf1, scale: 1.56 },
+            { id: 'arctic_taimen', name: 'Scarlet-Tail Siberian Taimen', island: 'frostpine', rarity: 'Rare', minW: 17.5, maxW: 38.0, baseVal: 164, color: 0x991b1b, belly: 0xfee2e2, scale: 1.62 },
+            { id: 'ice_lumpfish', name: 'Jade Armored Lumpfish', island: 'frostpine', rarity: 'Rare', minW: 10.5, maxW: 23.0, baseVal: 132, color: 0x059669, belly: 0xd1fae5, scale: 1.44 },
+            { id: 'nordic_monkfish', name: 'Abyssal Nordic Angler', island: 'frostpine', rarity: 'Rare', minW: 14.5, maxW: 31.5, baseVal: 150, color: 0x334155, belly: 0xcbd5e1, scale: 1.55 },
+            { id: 'frost_steelhead', name: 'Prism-Flank Frost Steelhead', island: 'frostpine', rarity: 'Rare', minW: 12.0, maxW: 26.5, baseVal: 140, color: 0x38bdf8, belly: 0xf472b6, scale: 1.48 },
+            { id: 'glacial_muskie', name: 'Apex Glacier Muskellunge', island: 'frostpine', rarity: 'Rare', minW: 16.5, maxW: 37.0, baseVal: 160, color: 0x166534, belly: 0xdcfce7, scale: 1.60 },
+            { id: 'frost_sturgeon', name: 'Ancient Frost Sturgeon', island: 'frostpine', rarity: 'Legendary', minW: 34.0, maxW: 78.0, baseVal: 340, color: 0x818cf8, belly: 0xe0e7ff, scale: 1.9 },
+            { id: 'leviathan_beluga', name: 'Crystalline Glacier Sturgeon', island: 'frostpine', rarity: 'Legendary', minW: 38.0, maxW: 84.0, baseVal: 365, color: 0x22d3ee, belly: 0xffffff, scale: 1.95 },
+            { id: 'celestial_oarfish', name: 'Abyssal Frost Ribbonfish', island: 'frostpine', rarity: 'Legendary', minW: 36.0, maxW: 80.0, baseVal: 355, color: 0xc084fc, belly: 0xf3e8ff, scale: 1.98 },
+            { id: 'aurora_king_salmon', name: 'Aurora Borealis King Salmon', island: 'frostpine', rarity: 'Legendary', minW: 35.0, maxW: 82.0, baseVal: 360, color: 0x34d399, belly: 0xfef08a, scale: 1.94 },
+            { id: 'glacial_pacific_halibut', name: 'Colossal Glacier Halibut', island: 'frostpine', rarity: 'Legendary', minW: 40.0, maxW: 90.0, baseVal: 385, color: 0x64748b, belly: 0xf8fafc, scale: 2.0 },
+            { id: 'frostpine_boss', name: 'Cryo-Abyssal Frost Wyrm', island: 'frostpine', rarity: 'Boss', minW: 110.0, maxW: 155.0, baseVal: 1800, color: 0x38bdf8, belly: 0xe0f2fe, scale: 2.45 },
+
+            // ==========================================
+            // VOLCANIC ISLAND — IGNIS CALDERA (20 Regular + 1 Boss = 21)
+            // ==========================================
+            { id: 'cinder_minnow', name: 'Cinder Minnow', island: 'volcanic', rarity: 'Common', minW: 0.9, maxW: 2.6, baseVal: 46, color: 0xf97316, belly: 0xfef08a, scale: 0.82 },
+            { id: 'basalt_goby', name: 'Basalt Goby', island: 'volcanic', rarity: 'Common', minW: 1.1, maxW: 3.1, baseVal: 49, color: 0x334155, belly: 0xfb923c, scale: 0.86 },
+            { id: 'ash_fin_sardine', name: 'Ash-Fin Sardine', island: 'volcanic', rarity: 'Common', minW: 0.8, maxW: 2.2, baseVal: 44, color: 0x64748b, belly: 0xfed7aa, scale: 0.78 },
+            { id: 'ember_blenny', name: 'Ember Blenny', island: 'volcanic', rarity: 'Common', minW: 1.0, maxW: 2.8, baseVal: 48, color: 0xea580c, belly: 0xfde047, scale: 0.84 },
+            { id: 'pumice_grunt', name: 'Pumice Grunt', island: 'volcanic', rarity: 'Common', minW: 1.4, maxW: 3.8, baseVal: 52, color: 0x78716c, belly: 0xffedd5, scale: 0.92 },
+            { id: 'scoria_croaker', name: 'Scoria Croaker', island: 'volcanic', rarity: 'Common', minW: 1.6, maxW: 4.3, baseVal: 55, color: 0x9a3412, belly: 0xfef3c7, scale: 0.96 },
+            { id: 'lava_vent_sculpin', name: 'Lava-Vent Sculpin', island: 'volcanic', rarity: 'Common', minW: 1.3, maxW: 3.5, baseVal: 51, color: 0xdc2626, belly: 0xfef08a, scale: 0.90 },
+            { id: 'sooty_mullet', name: 'Sooty Mullet', island: 'volcanic', rarity: 'Common', minW: 1.5, maxW: 4.0, baseVal: 54, color: 0x1e293b, belly: 0xfdba74, scale: 0.94 },
+            { id: 'magma_snapper', name: 'Magma Snapper', island: 'volcanic', rarity: 'Uncommon', minW: 5.5, maxW: 13.5, baseVal: 105, color: 0xef4444, belly: 0xfde047, scale: 1.24 },
+            { id: 'obsidian_wrasse', name: 'Obsidian Wrasse', island: 'volcanic', rarity: 'Uncommon', minW: 4.8, maxW: 11.8, baseVal: 98, color: 0x0f172a, belly: 0xf97316, scale: 1.18 },
+            { id: 'brimstone_mackerel', name: 'Brimstone Mackerel', island: 'volcanic', rarity: 'Uncommon', minW: 6.2, maxW: 15.0, baseVal: 112, color: 0xeab308, belly: 0xfef9c3, scale: 1.28 },
+            { id: 'pyre_triggerfish', name: 'Pyre Triggerfish', island: 'volcanic', rarity: 'Uncommon', minW: 4.5, maxW: 11.0, baseVal: 95, color: 0xf97316, belly: 0xfecaca, scale: 1.16 },
+            { id: 'sulfuric_pompano', name: 'Sulfuric Pompano', island: 'volcanic', rarity: 'Uncommon', minW: 5.8, maxW: 14.2, baseVal: 108, color: 0xfacc15, belly: 0xffffff, scale: 1.25 },
+            { id: 'caldera_red_drum', name: 'Caldera Red Drum', island: 'volcanic', rarity: 'Uncommon', minW: 6.8, maxW: 16.5, baseVal: 118, color: 0xb91c1c, belly: 0xfdba74, scale: 1.32 },
+            { id: 'molten_barracuda', name: 'Molten Barracuda', island: 'volcanic', rarity: 'Rare', minW: 18.0, maxW: 42.0, baseVal: 225, color: 0xea580c, belly: 0xfef08a, scale: 1.62 },
+            { id: 'salamander_fin_grouper', name: 'Salamander-Fin Grouper', island: 'volcanic', rarity: 'Rare', minW: 21.0, maxW: 48.0, baseVal: 245, color: 0x991b1b, belly: 0xfde047, scale: 1.68 },
+            { id: 'volcanic_trevally', name: 'Volcanic Trevally', island: 'volcanic', rarity: 'Rare', minW: 19.5, maxW: 44.0, baseVal: 235, color: 0x44403c, belly: 0xfb923c, scale: 1.64 },
+            { id: 'furnace_king_tuna', name: 'Furnace King Tuna', island: 'volcanic', rarity: 'Rare', minW: 23.0, maxW: 52.0, baseVal: 260, color: 0xdc2626, belly: 0xfef9c3, scale: 1.72 },
+            { id: 'phoenix_solar_marlin', name: 'Phoenix Solar Marlin', island: 'volcanic', rarity: 'Legendary', minW: 48.0, maxW: 105.0, baseVal: 540, color: 0xf97316, belly: 0xfef08a, scale: 2.02 },
+            { id: 'core_forged_swordfish', name: 'Core-Forged Leviathan Swordfish', island: 'volcanic', rarity: 'Legendary', minW: 52.0, maxW: 112.0, baseVal: 580, color: 0xef4444, belly: 0xffffff, scale: 2.08 },
+            { id: 'volcanic_boss', name: 'Ignis Magma Behemoth', island: 'volcanic', rarity: 'Boss', minW: 145.0, maxW: 200.0, baseVal: 2600, color: 0xf97316, belly: 0xfef08a, scale: 2.55 },
+
+            // ==========================================
+            // MAYAN ISLAND — XIBALBA CENOTE (20 Regular + 1 Boss = 21)
+            // ==========================================
+            { id: 'cenote_tetra', name: 'Cenote Tetra', island: 'mayan', rarity: 'Common', minW: 1.1, maxW: 3.0, baseVal: 74, color: 0x10b981, belly: 0xa7f3d0, scale: 0.82 },
+            { id: 'jade_guppy', name: 'Jade Guppy', island: 'mayan', rarity: 'Common', minW: 0.9, maxW: 2.5, baseVal: 70, color: 0x34d399, belly: 0xfef08a, scale: 0.78 },
+            { id: 'temple_perch', name: 'Temple Perch', island: 'mayan', rarity: 'Common', minW: 1.8, maxW: 4.8, baseVal: 82, color: 0x059669, belly: 0xfde68a, scale: 0.94 },
+            { id: 'sun_stone_damselfish', name: 'Sun-Stone Damselfish', island: 'mayan', rarity: 'Common', minW: 1.2, maxW: 3.3, baseVal: 76, color: 0xeab308, belly: 0xd1fae5, scale: 0.85 },
+            { id: 'jungle_sardine', name: 'Jungle Sardine', island: 'mayan', rarity: 'Common', minW: 1.0, maxW: 2.8, baseVal: 72, color: 0x14b8a6, belly: 0xffffff, scale: 0.80 },
+            { id: 'amber_eye_bream', name: 'Amber-Eye Bream', island: 'mayan', rarity: 'Common', minW: 1.7, maxW: 4.5, baseVal: 80, color: 0xd97706, belly: 0xfef3c7, scale: 0.92 },
+            { id: 'moss_fin_flounder', name: 'Moss-Fin Flounder', island: 'mayan', rarity: 'Common', minW: 2.0, maxW: 5.2, baseVal: 85, color: 0x15803d, belly: 0xdcfce7, scale: 0.98 },
+            { id: 'vine_creek_dace', name: 'Vine-Creek Dace', island: 'mayan', rarity: 'Common', minW: 1.3, maxW: 3.5, baseVal: 77, color: 0x0d9488, belly: 0xccfbf1, scale: 0.86 },
+            { id: 'quetzal_parrotfish', name: 'Quetzal Parrotfish', island: 'mayan', rarity: 'Uncommon', minW: 7.5, maxW: 18.0, baseVal: 162, color: 0x10b981, belly: 0xf43f5e, scale: 1.28 },
+            { id: 'mayan_cichlid_king', name: 'Mayan Cichlid King', island: 'mayan', rarity: 'Uncommon', minW: 6.8, maxW: 16.2, baseVal: 154, color: 0xf59e0b, belly: 0x34d399, scale: 1.24 },
+            { id: 'obsidian_tooth_gar', name: 'Obsidian-Tooth Gar', island: 'mayan', rarity: 'Uncommon', minW: 8.5, maxW: 20.5, baseVal: 172, color: 0x1e293b, belly: 0xa7f3d0, scale: 1.35 },
+            { id: 'jaguar_spot_seatrout', name: 'Jaguar-Spot Seatrout', island: 'mayan', rarity: 'Uncommon', minW: 7.2, maxW: 17.5, baseVal: 158, color: 0xca8a04, belly: 0xfef9c3, scale: 1.26 },
+            { id: 'turquoise_angelfish', name: 'Turquoise Angelfish', island: 'mayan', rarity: 'Uncommon', minW: 6.4, maxW: 15.0, baseVal: 148, color: 0x06b6d4, belly: 0xfde047, scale: 1.20 },
+            { id: 'golden_idol_runner', name: 'Golden Idol Runner', island: 'mayan', rarity: 'Uncommon', minW: 8.0, maxW: 19.0, baseVal: 168, color: 0xfacc15, belly: 0xffffff, scale: 1.30 },
+            { id: 'kukulkan_roosterfish', name: 'Kukulkan Roosterfish', island: 'mayan', rarity: 'Rare', minW: 24.0, maxW: 54.0, baseVal: 345, color: 0x059669, belly: 0xfacc15, scale: 1.68 },
+            { id: 'emerald_crest_wrasse', name: 'Emerald-Crest Wrasse', island: 'mayan', rarity: 'Rare', minW: 26.0, maxW: 58.0, baseVal: 365, color: 0x10b981, belly: 0xd1fae5, scale: 1.72 },
+            { id: 'sacred_cenote_arapaima', name: 'Sacred Cenote Arapaima', island: 'mayan', rarity: 'Rare', minW: 30.0, maxW: 66.0, baseVal: 395, color: 0x0f766e, belly: 0xfb7185, scale: 1.80 },
+            { id: 'sun_altar_tarpon', name: 'Sun-Altar Tarpon', island: 'mayan', rarity: 'Rare', minW: 28.0, maxW: 62.0, baseVal: 380, color: 0xeab308, belly: 0xfef08a, scale: 1.76 },
+            { id: 'celestial_xibalba_sailfish', name: 'Celestial Xibalba Sailfish', island: 'mayan', rarity: 'Legendary', minW: 62.0, maxW: 130.0, baseVal: 820, color: 0x10b981, belly: 0xfde047, scale: 2.12 },
+            { id: 'sovereign_jade_dorado', name: 'Sovereign Jade Dorado', island: 'mayan', rarity: 'Legendary', minW: 68.0, maxW: 142.0, baseVal: 880, color: 0x34d399, belly: 0xffffff, scale: 2.18 },
+            { id: 'mayan_boss', name: 'Quetzalcoatl Jade Serpent', island: 'mayan', rarity: 'Boss', minW: 185.0, maxW: 250.0, baseVal: 3600, color: 0x10b981, belly: 0xfde047, scale: 2.65 },
+
+            // ==========================================
+            // ATLANTIS ISLAND — SUNKEN ATLANTIS (20 Regular + 1 Boss = 21)
+            // ==========================================
+            { id: 'orichalcum_anchovy', name: 'Orichalcum Anchovy', island: 'atlantis', rarity: 'Common', minW: 1.5, maxW: 3.8, baseVal: 112, color: 0xfacc15, belly: 0x67e8f9, scale: 0.84 },
+            { id: 'pearl_scale_chromis', name: 'Pearl-Scale Chromis', island: 'atlantis', rarity: 'Common', minW: 1.3, maxW: 3.4, baseVal: 108, color: 0xf8fafc, belly: 0xbae6fd, scale: 0.80 },
+            { id: 'coral_column_cardinal', name: 'Coral-Column Cardinal', island: 'atlantis', rarity: 'Common', minW: 1.6, maxW: 4.1, baseVal: 115, color: 0xc084fc, belly: 0xf3e8ff, scale: 0.86 },
+            { id: 'marble_reef_porgy', name: 'Marble-Reef Porgy', island: 'atlantis', rarity: 'Common', minW: 2.2, maxW: 5.6, baseVal: 124, color: 0xe2e8f0, belly: 0xfef08a, scale: 0.96 },
+            { id: 'abyssal_lantern_smelt', name: 'Abyssal Lantern Smelt', island: 'atlantis', rarity: 'Common', minW: 1.4, maxW: 3.6, baseVal: 110, color: 0x38bdf8, belly: 0x22d3ee, scale: 0.82 },
+            { id: 'tide_crystal_scad', name: 'Tide-Crystal Scad', island: 'atlantis', rarity: 'Common', minW: 1.9, maxW: 4.9, baseVal: 120, color: 0x06b6d4, belly: 0xffffff, scale: 0.92 },
+            { id: 'azure_sprat', name: 'Azure Sprat', island: 'atlantis', rarity: 'Common', minW: 1.2, maxW: 3.2, baseVal: 105, color: 0x2563eb, belly: 0x93c5fd, scale: 0.78 },
+            { id: 'starlight_mojarra', name: 'Starlight Mojarra', island: 'atlantis', rarity: 'Common', minW: 2.0, maxW: 5.2, baseVal: 122, color: 0x818cf8, belly: 0xe0e7ff, scale: 0.94 },
+            { id: 'trident_fin_jack', name: 'Trident-Fin Jack', island: 'atlantis', rarity: 'Uncommon', minW: 10.0, maxW: 24.0, baseVal: 245, color: 0x0284c7, belly: 0xfacc15, scale: 1.32 },
+            { id: 'biolume_hogfish', name: 'Biolume Hogfish', island: 'atlantis', rarity: 'Uncommon', minW: 9.2, maxW: 22.0, baseVal: 235, color: 0xa855f7, belly: 0x67e8f9, scale: 1.28 },
+            { id: 'sapphire_sea_bream', name: 'Sapphire Sea-Bream', island: 'atlantis', rarity: 'Uncommon', minW: 8.8, maxW: 21.0, baseVal: 230, color: 0x1d4ed8, belly: 0xe0f2fe, scale: 1.26 },
+            { id: 'sunken_grove_wrasse', name: 'Sunken-Grove Wrasse', island: 'atlantis', rarity: 'Uncommon', minW: 9.6, maxW: 23.0, baseVal: 240, color: 0x14b8a6, belly: 0xfef08a, scale: 1.30 },
+            { id: 'poseidons_runner', name: "Poseidon's Runner", island: 'atlantis', rarity: 'Uncommon', minW: 10.5, maxW: 25.0, baseVal: 255, color: 0x38bdf8, belly: 0xffffff, scale: 1.34 },
+            { id: 'prism_scale_mackerel', name: 'Prism-Scale Mackerel', island: 'atlantis', rarity: 'Uncommon', minW: 11.0, maxW: 26.5, baseVal: 265, color: 0xc084fc, belly: 0xfde047, scale: 1.36 },
+            { id: 'leviathan_guard_cobia', name: 'Leviathan-Guard Cobia', island: 'atlantis', rarity: 'Rare', minW: 34.0, maxW: 76.0, baseVal: 540, color: 0x312e81, belly: 0x67e8f9, scale: 1.76 },
+            { id: 'abyssal_oar_serpent', name: 'Abyssal Oar-Serpent', island: 'atlantis', rarity: 'Rare', minW: 38.0, maxW: 84.0, baseVal: 580, color: 0x7e22ce, belly: 0xf3e8ff, scale: 1.84 },
+            { id: 'astral_bluefin_tuna', name: 'Astral Bluefin Tuna', island: 'atlantis', rarity: 'Rare', minW: 42.0, maxW: 92.0, baseVal: 620, color: 0x1e40af, belly: 0xfacc15, scale: 1.88 },
+            { id: 'oracle_humphead_wrasse', name: 'Oracle Humphead Wrasse', island: 'atlantis', rarity: 'Rare', minW: 36.0, maxW: 80.0, baseVal: 560, color: 0x06b6d4, belly: 0xfef08a, scale: 1.80 },
+            { id: 'trident_crowned_marlin', name: 'Trident-Crowned Emperor Marlin', island: 'atlantis', rarity: 'Legendary', minW: 82.0, maxW: 170.0, baseVal: 1320, color: 0x38bdf8, belly: 0xfacc15, scale: 2.24 },
+            { id: 'abyssal_starlight_opah', name: 'Abyssal Starlight Opah', island: 'atlantis', rarity: 'Legendary', minW: 88.0, maxW: 185.0, baseVal: 1450, color: 0xc084fc, belly: 0x67e8f9, scale: 2.30 },
+            { id: 'atlantis_boss', name: 'Chronos Astral Kraken', island: 'atlantis', rarity: 'Boss', minW: 240.0, maxW: 340.0, baseVal: 5500, color: 0xa855f7, belly: 0x67e8f9, scale: 2.80 }
+        ];
+
+        const FISHING_RODS = [
+            { id: 'bamboo', name: 'Bamboo Starter Rod', cost: 0, strength: 1.0, power: 1.0, luck: 0.0, shaftColor: 0xd97706, reelColor: 0x94a3b8, glow: false },
+            { id: 'fiberglass', name: 'Fiberglass Pier Rod', cost: 75, strength: 1.35, power: 1.25, luck: 0.06, shaftColor: 0x0ea5e9, reelColor: 0xe2e8f0, glow: false },
+            { id: 'carbon', name: 'Carbon Graphite Pro', cost: 200, strength: 1.75, power: 1.55, luck: 0.12, shaftColor: 0x1e293b, reelColor: 0xf59e0b, glow: false },
+            { id: 'titanium', name: 'Deep-Sea Titanium', cost: 450, strength: 2.25, power: 1.9, luck: 0.18, shaftColor: 0x38bdf8, reelColor: 0xf43f5e, glow: true },
+            { id: 'poseidon', name: "Poseidon's Golden Rod", cost: 900, strength: 3.0, power: 2.4, luck: 0.28, shaftColor: 0xfacc15, reelColor: 0xffffff, glow: true },
+            { id: 'glacier', name: 'Glacier Cryo-Carbon Rod', cost: 1850, strength: 4.1, power: 3.05, luck: 0.35, shaftColor: 0x22d3ee, reelColor: 0xe0f2fe, glow: true },
+            { id: 'aurora', name: 'Aurora Sovereign Rod', cost: 3600, strength: 5.5, power: 3.85, luck: 0.44, shaftColor: 0x34d399, reelColor: 0xfacc15, glow: true },
+            { id: 'obsidian', name: 'Obsidian Magma Rod', cost: 6800, strength: 7.4, power: 4.8, luck: 0.52, shaftColor: 0xf97316, reelColor: 0x1e293b, glow: true },
+            { id: 'jade_sun', name: 'Quetzal Jade Sun-Rod', cost: 11500, strength: 9.8, power: 6.0, luck: 0.60, shaftColor: 0x10b981, reelColor: 0xfacc15, glow: true },
+            { id: 'atlantis_trident', name: 'Atlantean Orichalcum Trident', cost: 18500, strength: 13.0, power: 7.5, luck: 0.70, shaftColor: 0x38bdf8, reelColor: 0xc084fc, glow: true }
+        ];
+
+        const BAIT_ITEMS = [
+            { id: 'shrimp', name: 'Coastal Shrimp Lure (x5)', cost: 35, pack: 5, desc: 'Cuts fish bite wait time in half!' },
+            { id: 'spinner', name: 'Golden Spinnerbait (x5)', cost: 65, pack: 5, desc: '+25% heavier fish & boosted Rare/Legendary/Boss odds!' }
+        ];
+
+        const BOUNTY_REFRESH_MS = 10 * 60 * 1000;
+        const BOUNTY_POOL = [
+            { id: 'b1', title: 'Catch 3 Fish in Sunlit Cove', target: 3, reward: 60 },
+            { id: 'b2', title: 'Land an Uncommon or Rarer Fish', target: 1, reward: 110 },
+            { id: 'b3', title: 'Catch a Trophy Fish over 10 lbs', target: 1, reward: 180 },
+            { id: 'b4', title: 'Catch 5 Fish Anywhere', target: 5, reward: 95 },
+            { id: 'b5', title: 'Catch 8 Fish in Sunlit Cove', target: 8, reward: 160 },
+            { id: 'b6', title: 'Land 2 Uncommon Fish', target: 2, reward: 150 },
+            { id: 'b7', title: 'Land a Rare Fish', target: 1, reward: 260 },
+            { id: 'b8', title: 'Land a Legendary Leviathan', target: 1, reward: 650 },
+            { id: 'b9', title: 'Catch 2 Golden Sand Perch', target: 2, reward: 85 },
+            { id: 'b10', title: 'Catch 3 Silver Bay Sardines', target: 3, reward: 80 },
+            { id: 'b11', title: 'Catch 2 Coral Mangrove Snappers', target: 2, reward: 100 },
+            { id: 'b12', title: 'Catch 2 Sunburst Reef Clowns', target: 2, reward: 90 },
+            { id: 'b13', title: 'Catch an Emerald Kelp Wrasse', target: 1, reward: 120 },
+            { id: 'b14', title: 'Catch a Cobalt King Mackerel', target: 1, reward: 145 },
+            { id: 'b15', title: 'Catch a Sunset Amberjack', target: 1, reward: 165 },
+            { id: 'b16', title: 'Hook a Crimson Bluefin Tuna', target: 1, reward: 310 },
+            { id: 'b17', title: 'Hook an Opal Dorado Mahi', target: 1, reward: 290 },
+            { id: 'b18', title: 'Catch 3 Fish at Frostpine Island', target: 3, reward: 220 },
+            { id: 'b19', title: 'Catch 2 Arctic Sailfin Graylings', target: 2, reward: 240 },
+            { id: 'b20', title: 'Land a Crimson Arctic Char', target: 1, reward: 275 },
+            { id: 'b21', title: 'Catch 2 Heavy Fish over 15 lbs', target: 2, reward: 340 },
+            { id: 'b22', title: 'Land a Monster Catch over 25 lbs', target: 1, reward: 480 },
+            { id: 'b23', title: 'Haul in 30 lbs of Total Fish Weight', target: 30, reward: 250 },
+            { id: 'b24', title: 'Catch 3 Fish at Ignis Caldera', target: 3, reward: 420 },
+            { id: 'b25', title: 'Catch 3 Fish at Xibalba Cenote', target: 3, reward: 680 },
+            { id: 'b26', title: 'Catch 3 Fish in Sunken Atlantis', target: 3, reward: 950 }
+        ];
+
+        function pickThreeBounties(excludeIds = []) {
+            const preferred = BOUNTY_POOL.filter((b) => !excludeIds.includes(b.id));
+            const source = preferred.length >= 3 ? preferred : BOUNTY_POOL;
+            const shuffled = source.slice().sort(() => Math.random() - 0.5);
+            return shuffled.slice(0, 3).map((b) => ({
+                id: b.id,
+                title: b.title,
+                target: b.target,
+                progress: 0,
+                reward: b.reward,
+                claimed: false
+            }));
+        }
+
+        const SAVE_KEY = 'sunlit_cove_3d_save_v2';
+        let hasSavedProgress = false;
+
+        const state = {
+            started: false,
+            arriving: false,
+            arrivalProgress: 0,
+            currentIsland: 'sunlit',
+            unlockedIslands: ['sunlit'],
+            bossesCaught: {},
+            skyIndex: 0,
+            coins: 0,
+            bucket: [],
+            discovered: {},
+            records: {},
+            ownedRods: ['bamboo'],
+            equippedRodId: 'bamboo',
+            bait: { shrimp: 0, spinner: 0 },
+            seaplaneOwned: false,
+            iceHoles: [],
+            bounties: [
+                { id: 'b1', title: 'Catch 3 Fish in Sunlit Cove', target: 3, progress: 0, reward: 60, claimed: false },
+                { id: 'b2', title: 'Land an Uncommon or Rarer Fish', target: 1, progress: 0, reward: 110, claimed: false },
+                { id: 'b3', title: 'Catch a Trophy Fish over 10 lbs', target: 1, progress: 0, reward: 180, claimed: false }
+            ],
+            bountyRefreshAt: Date.now() + BOUNTY_REFRESH_MS,
+            fishingState: 'idle', // idle | casting | waiting | bite | reeling
+            castTimer: 0,
+            castDuration: 0.44,
+            castTarget: new THREE.Vector3(),
+            catchAnimTimer: 0,
+            biteTimer: 0,
+            biteWindow: 0,
+            hookedFish: null,
+            hookedWeight: 0,
+            tension: 0.2,
+            progress: 0.15,
+            isThrashing: false,
+            thrashTimer: 0,
+            isHoldingReel: false,
+            shopTab: 'rods',
+            bucketTab: 'bucket'
+        };
+
+        // ==========================================
+        // 3. THREE.JS SCENE, SKY & OPTIMIZED RENDERER
+        // ==========================================
+        const canvas = document.getElementById('game-canvas');
+        const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.shadowMap.autoUpdate = false;
+
+        const scene = new THREE.Scene();
+        scene.fog = new THREE.FogExp2(0xfdba74, 0.0052);
+
+        const camera = new THREE.PerspectiveCamera(64, window.innerWidth / window.innerHeight, 0.15, 360);
+        const player = {
+            pos: new THREE.Vector3(0, 1.85, 8),
+            yaw: Math.PI,
+            pitch: -0.06,
+            eyeHeight: 1.72,
+            speed: 7.2
+        };
+
+        // Lights
+        const hemiLight = new THREE.HemisphereLight(0xfde68a, 0x1e3a8a, 0.9);
+        scene.add(hemiLight);
+
+        const sunLight = new THREE.DirectionalLight(0xffedd5, 1.45);
+        sunLight.position.set(55, 68, -75);
+        sunLight.castShadow = true;
+        sunLight.shadow.mapSize.width = 1024;
+        sunLight.shadow.mapSize.height = 1024;
+        sunLight.shadow.camera.near = 10;
+        sunLight.shadow.camera.far = 210;
+        const d = 68;
+        sunLight.shadow.camera.left = -d;
+        sunLight.shadow.camera.right = d;
+        sunLight.shadow.camera.top = d;
+        sunLight.shadow.camera.bottom = -d;
+        scene.add(sunLight);
+
+        // Sky Dome with Procedural Atmospheric Gradient
+        function createSkyGradientTexture(topHex, midHex, botHex) {
+            const c = document.createElement('canvas');
+            c.width = 32;
+            c.height = 256;
+            const ctx = c.getContext('2d');
+            const grad = ctx.createLinearGradient(0, 0, 0, 256);
+            grad.addColorStop(0.0, topHex);
+            grad.addColorStop(0.46, midHex);
+            grad.addColorStop(0.74, botHex);
+            grad.addColorStop(1.0, botHex);
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, 32, 256);
+            const tex = new THREE.CanvasTexture(c);
+            tex.needsUpdate = true;
+            return tex;
+        }
+
+        const skyMat = new THREE.MeshBasicMaterial({
+            map: createSkyGradientTexture('#1e1b4b', '#ea580c', '#fde047'),
+            side: THREE.BackSide,
+            fog: false
+        });
+        const skyDome = new THREE.Mesh(new THREE.SphereGeometry(265, 24, 16), skyMat);
+        scene.add(skyDome);
+
+        // Glowing Celestial Sun / Moon Orb & Halo
+        const sunOrbGroup = new THREE.Group();
+        sunOrbGroup.position.set(95, 44, -145);
+        const sunDiscMat = new THREE.MeshBasicMaterial({ color: 0xfef08a, fog: false });
+        const sunDisc = new THREE.Mesh(new THREE.SphereGeometry(11, 16, 16), sunDiscMat);
+        const sunHaloMat = new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.25, fog: false });
+        const sunHalo = new THREE.Mesh(new THREE.SphereGeometry(22, 16, 16), sunHaloMat);
+        sunOrbGroup.add(sunDisc, sunHalo);
+        scene.add(sunOrbGroup);
+
+        // Twinkling Stars
+        const starGeo = new THREE.BufferGeometry();
+        const starVerts = [];
+        for (let i = 0; i < 320; i++) {
+            const theta = Math.random() * Math.PI * 2;
+            const phi = Math.random() * Math.PI * 0.44;
+            const r = 240;
+            starVerts.push(Math.cos(theta) * Math.sin(phi) * r, Math.cos(phi) * r + 15, Math.sin(theta) * Math.sin(phi) * r);
+        }
+        starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starVerts, 3));
+        const starMat = new THREE.PointsMaterial({ color: 0xffffff, size: 1.4, transparent: true, opacity: 0.1, fog: false });
+        scene.add(new THREE.Points(starGeo, starMat));
+
+        const SKY_MODES = [
+            {
+                name: 'Sunset', icon: '🌅',
+                grad: ['#1e1b4b', '#ea580c', '#fde047'],
+                frostGrad: ['#1e3a8a', '#7dd3fc', '#f0f9ff'],
+                volcanicGrad: ['#18181b', '#7c2d12', '#f97316'],
+                mayanGrad: ['#022c22', '#047857', '#fde047'],
+                atlantisGrad: ['#090d16', '#312e81', '#22d3ee'],
+                fog: 0xfdba74, sun: 0xffedd5, sunInt: 1.45,
+                orbColor: 0xfef08a, haloColor: 0xf97316, orbY: 44,
+                hemiSky: 0xfde68a, hemiGround: 0x1e3a8a, stars: 0.1
+            },
+            {
+                name: 'Day', icon: '☀️',
+                grad: ['#0284c7', '#38bdf8', '#bae6fd'],
+                frostGrad: ['#0369a1', '#7dd3fc', '#e0f2fe'],
+                volcanicGrad: ['#27272a', '#9a3412', '#fb923c'],
+                mayanGrad: ['#065f46', '#10b981', '#a7f3d0'],
+                atlantisGrad: ['#1e1b4b', '#0284c7', '#67e8f9'],
+                fog: 0xbae6fd, sun: 0xffffff, sunInt: 1.65,
+                orbColor: 0xffffff, haloColor: 0xfef08a, orbY: 88,
+                hemiSky: 0xe0f2fe, hemiGround: 0x0284c7, stars: 0.0
+            },
+            {
+                name: 'Night', icon: '🌙',
+                grad: ['#020617', '#0f172a', '#1e1b4b'],
+                frostGrad: ['#020617', '#0f172a', '#164e63'],
+                volcanicGrad: ['#09090b', '#450a0a', '#ea580c'],
+                mayanGrad: ['#020617', '#022c22', '#065f46'],
+                atlantisGrad: ['#020617', '#1e1b4b', '#4c1d95'],
+                fog: 0x0f172a, sun: 0x93c5fd, sunInt: 0.65,
+                orbColor: 0xf8fafc, haloColor: 0x60a5fa, orbY: 64,
+                hemiSky: 0x312e81, hemiGround: 0x090d16, stars: 0.92
+            }
+        ];
+
+        function applySkyMode(idx) {
+            state.skyIndex = idx % SKY_MODES.length;
+            const m = SKY_MODES[state.skyIndex];
+            let palette = m.grad;
+            if (state.currentIsland === 'frostpine') palette = m.frostGrad;
+            else if (state.currentIsland === 'volcanic') palette = m.volcanicGrad;
+            else if (state.currentIsland === 'mayan') palette = m.mayanGrad;
+            else if (state.currentIsland === 'atlantis') palette = m.atlantisGrad;
+
+            if (skyMat.map) skyMat.map.dispose();
+            skyMat.map = createSkyGradientTexture(palette[0], palette[1], palette[2]);
+            skyMat.needsUpdate = true;
+
+            const islandCfg = ISLANDS[state.currentIsland];
+            let fogHex = state.skyIndex === 2 ? 0x0f172a : m.fog;
+            if (state.currentIsland !== 'sunlit' && state.skyIndex !== 2) {
+                fogHex = islandCfg.fogColor;
+            }
+            scene.fog.color.setHex(fogHex);
+            sunLight.color.setHex(m.sun);
+            sunLight.intensity = m.sunInt;
+            sunDiscMat.color.setHex(m.orbColor);
+            sunHaloMat.color.setHex(m.haloColor);
+            sunOrbGroup.position.y = m.orbY;
+            hemiLight.color.setHex(m.hemiSky);
+            hemiLight.groundColor.setHex(m.hemiGround);
+            starMat.opacity = m.stars;
+            document.getElementById('sky-icon').textContent = m.icon;
+            document.getElementById('sky-label').textContent = m.name;
+            renderer.shadowMap.needsUpdate = true;
+        }
+
+        // Shared Materials & Helpers
+        const WATER_LEVEL = 0.0;
+        const woodMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.8 });
+        const darkWoodMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.85 });
+        const ropeMat = new THREE.MeshStandardMaterial({ color: 0xd6b88d, roughness: 0.95 });
+        const lanternGlowMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+        const rockMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.92 });
+
+        function buildSeaplaneMesh() {
+            const plane = new THREE.Group();
+            const bodyMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, roughness: 0.35, metalness: 0.2 });
+            const stripeMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.4 });
+            const floatMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45 });
+
+            const fuselage = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.32, 4.4, 12), bodyMat);
+            fuselage.rotation.x = Math.PI / 2;
+            fuselage.position.y = 1.15;
+            plane.add(fuselage);
+
+            const cabin = new THREE.Mesh(
+                new THREE.BoxGeometry(1.02, 0.62, 1.4),
+                new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.2 })
+            );
+            cabin.position.set(0, 1.42, 0.35);
+            plane.add(cabin);
+
+            const wing = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.12, 1.15), stripeMat);
+            wing.position.set(0, 1.78, 0.25);
+            plane.add(wing);
+
+            const tail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.05, 0.85), stripeMat);
+            tail.position.set(0, 1.65, -1.85);
+            plane.add(tail);
+
+            [-0.85, 0.85].forEach((px) => {
+                const pontoon = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.18, 3.8, 10), floatMat);
+                pontoon.rotation.x = Math.PI / 2;
+                pontoon.position.set(px, 0.18, 0.2);
+                plane.add(pontoon);
+
+                const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.0, 6), darkWoodMat);
+                strut.position.set(px * 0.65, 0.68, 0.2);
+                strut.rotation.z = px > 0 ? 0.32 : -0.32;
+                plane.add(strut);
+            });
+
+            const prop = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.14, 0.06), darkWoodMat);
+            prop.position.set(0, 1.15, 2.25);
+            plane.userData.prop = prop;
+            plane.add(prop);
+
+            return plane;
+        }
+
+        function createSignBoardMesh(text, bgHex, borderHex, textHex) {
+            const signCanvas = document.createElement('canvas');
+            signCanvas.width = 256;
+            signCanvas.height = 64;
+            const sCtx = signCanvas.getContext('2d');
+            sCtx.fillStyle = bgHex;
+            sCtx.fillRect(0, 0, 256, 64);
+            sCtx.strokeStyle = borderHex;
+            sCtx.lineWidth = 6;
+            sCtx.strokeRect(4, 4, 248, 56);
+            sCtx.fillStyle = textHex;
+            sCtx.font = 'bold 24px sans-serif';
+            sCtx.textAlign = 'center';
+            sCtx.textBaseline = 'middle';
+            sCtx.fillText(text, 128, 33);
+            return new THREE.Mesh(
+                new THREE.BoxGeometry(2.75, 0.64, 0.12),
+                new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(signCanvas) })
+            );
+        }
+
+        // ==========================================
+        // 4. ISLAND 1: SUNLIT COVE
+        // ==========================================
+        const sunlitGroup = new THREE.Group();
+        scene.add(sunlitGroup);
+
+        function getSunlitGroundY(x, z) {
+            const dMain = Math.hypot(x * 0.92, (z - 4) * 0.95);
+            const hMain = Math.max(0, 1 - dMain / 29) * 3.8;
+            const dWest = Math.hypot((x + 31) * 0.9, (z - 6) * 1.1);
+            const hWest = Math.max(0, 1 - dWest / 17) * 2.2;
+            const dLH = Math.hypot(x - 44, z + 36);
+            const hLH = Math.max(0, 1 - dLH / 18.5) * 4.3;
+            return Math.max(hMain, hWest, hLH) - 1.05;
+        }
+
+        const terrainGeo = new THREE.PlaneGeometry(340, 340, 84, 84);
+        terrainGeo.rotateX(-Math.PI / 2);
+        const tVerts = terrainGeo.attributes.position;
+        const tColors = new Float32Array(tVerts.count * 3);
+        const cSeabed = new THREE.Color(0xcbd5e1);
+        const cSand = new THREE.Color(0xfde68a);
+        const cGrass = new THREE.Color(0x4ade80);
+        const cHill = new THREE.Color(0x16a34a);
+
+        for (let i = 0; i < tVerts.count; i++) {
+            const vx = tVerts.getX(i);
+            const vz = tVerts.getZ(i);
+            const vy = getSunlitGroundY(vx, vz);
+            tVerts.setY(i, vy);
+            const col = new THREE.Color();
+            if (vy < -0.15) col.copy(cSeabed);
+            else if (vy < 0.55) col.copy(cSand);
+            else if (vy < 1.55) col.copy(cSand).lerp(cGrass, (vy - 0.55) / 1.0);
+            else col.copy(cGrass).lerp(cHill, Math.min(1, (vy - 1.55) / 1.2));
+            tColors[i * 3] = col.r;
+            tColors[i * 3 + 1] = col.g;
+            tColors[i * 3 + 2] = col.b;
+        }
+        terrainGeo.setAttribute('color', new THREE.BufferAttribute(tColors, 3));
+        terrainGeo.computeVertexNormals();
+
+        const terrainMesh = new THREE.Mesh(
+            terrainGeo,
+            new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 })
+        );
+        terrainMesh.receiveShadow = true;
+        sunlitGroup.add(terrainMesh);
+
+        const waterGeo = new THREE.PlaneGeometry(420, 420, 44, 44);
+        waterGeo.rotateX(-Math.PI / 2);
+        const wVerts = waterGeo.attributes.position;
+        const wColors = new Float32Array(wVerts.count * 3);
+        const wBaseY = new Float32Array(wVerts.count);
+        const cShoreFoam = new THREE.Color(0x99f6e4);
+        const cShallow = new THREE.Color(0x14b8a6);
+        const cMid = new THREE.Color(0x0284c7);
+        const cDeep = new THREE.Color(0x1d4ed8);
+
+        for (let i = 0; i < wVerts.count; i++) {
+            const wx = wVerts.getX(i);
+            const wz = wVerts.getZ(i);
+            const gY = getSunlitGroundY(wx, wz);
+            wBaseY[i] = gY;
+            const col = new THREE.Color();
+            if (gY > -0.35) col.copy(cShoreFoam);
+            else if (gY > -0.9) col.copy(cShallow).lerp(cMid, (-0.35 - gY) / 0.55);
+            else col.copy(cMid).lerp(cDeep, Math.min(1, (-0.9 - gY) / 0.6));
+            wColors[i * 3] = col.r;
+            wColors[i * 3 + 1] = col.g;
+            wColors[i * 3 + 2] = col.b;
+        }
+        waterGeo.setAttribute('color', new THREE.BufferAttribute(wColors, 3));
+
+        const waterMesh = new THREE.Mesh(
+            waterGeo,
+            new THREE.MeshPhongMaterial({ vertexColors: true, specular: 0xffedd5, shininess: 90, transparent: true, opacity: 0.88 })
+        );
+        waterMesh.position.y = WATER_LEVEL;
+        sunlitGroup.add(waterMesh);
+
+        // Main Fishing Pier
+        const PIER_X = 0;
+        const PIER_Z_START = -11.5;
+        const PIER_Z_END = -34.0;
+        const PIER_Y = 0.72;
+        const pierGroup = new THREE.Group();
+
+        for (let z = PIER_Z_START; z >= PIER_Z_END; z -= 0.65) {
+            const plank = new THREE.Mesh(
+                new THREE.BoxGeometry(3.4, 0.14, 0.56),
+                Math.round(z * 2) % 2 === 0 ? woodMat : darkWoodMat
+            );
+            plank.position.set(PIER_X, PIER_Y, z);
+            plank.castShadow = true;
+            plank.receiveShadow = true;
+            pierGroup.add(plank);
+        }
+
+        [-1.62, 1.62].forEach((sideX) => {
+            const curb = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.22, Math.abs(PIER_Z_END - PIER_Z_START)), darkWoodMat);
+            curb.position.set(sideX, PIER_Y + 0.12, (PIER_Z_START + PIER_Z_END) * 0.5);
+            pierGroup.add(curb);
+
+            const ropeRail = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, Math.abs(PIER_Z_END - PIER_Z_START), 6), ropeMat);
+            ropeRail.rotation.x = Math.PI / 2;
+            ropeRail.position.set(sideX, PIER_Y + 0.72, (PIER_Z_START + PIER_Z_END) * 0.5);
+            pierGroup.add(ropeRail);
+
+            for (let z = PIER_Z_START - 1; z >= PIER_Z_END; z -= 4.2) {
+                const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 2.8, 8), darkWoodMat);
+                post.position.set(sideX, PIER_Y - 0.5, z);
+                pierGroup.add(post);
+
+                if (Math.abs(z - PIER_Z_END) < 1.5 || Math.abs(z + 22) < 1.5) {
+                    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 8), lanternGlowMat);
+                    lamp.position.set(sideX, PIER_Y + 0.96, z);
+                    pierGroup.add(lamp);
+                }
+            }
+        });
+        sunlitGroup.add(pierGroup);
+
+        // Connected Lighthouse Footbridge
+        const BRIDGE_START = { x: 10.5, y: 6.5 };
+        const BRIDGE_END = { x: 35.5, y: -31.5 };
+        const BRIDGE_DX = BRIDGE_END.x - BRIDGE_START.x;
+        const BRIDGE_DZ = BRIDGE_END.y - BRIDGE_START.y;
+        const BRIDGE_LEN = Math.hypot(BRIDGE_DX, BRIDGE_DZ);
+        const BRIDGE_DIR = { x: BRIDGE_DX / BRIDGE_LEN, y: BRIDGE_DZ / BRIDGE_LEN };
+        const BRIDGE_PERP = { x: -BRIDGE_DIR.y, y: BRIDGE_DIR.x };
+        const BRIDGE_YAW = Math.atan2(BRIDGE_DX, BRIDGE_DZ);
+        const BRIDGE_START_Y = Math.max(0.45, getSunlitGroundY(BRIDGE_START.x, BRIDGE_START.y) + 0.14);
+        const BRIDGE_END_Y = Math.max(0.45, getSunlitGroundY(BRIDGE_END.x, BRIDGE_END.y) + 0.14);
+
+        function getBridgeSurfaceY(t) {
+            const base = BRIDGE_START_Y * (1 - t) + BRIDGE_END_Y * t;
+            return base + Math.sin(t * Math.PI) * 1.45;
+        }
+
+        const bridgeGroup = new THREE.Group();
+        const bridgeSegments = 68;
+        for (let i = 0; i <= bridgeSegments; i++) {
+            const t = i / bridgeSegments;
+            const bx = BRIDGE_START.x + BRIDGE_DX * t;
+            const bz = BRIDGE_START.y + BRIDGE_DZ * t;
+            const by = getBridgeSurfaceY(t);
+
+            const plank = new THREE.Mesh(
+                new THREE.BoxGeometry(2.55, 0.14, (BRIDGE_LEN / bridgeSegments) * 0.88),
+                i % 2 === 0 ? woodMat : darkWoodMat
+            );
+            plank.position.set(bx, by, bz);
+            plank.rotation.y = BRIDGE_YAW;
+            plank.castShadow = true;
+            plank.receiveShadow = true;
+            bridgeGroup.add(plank);
+
+            if (i % 7 === 0) {
+                [-1.18, 1.18].forEach((side) => {
+                    const px = bx + BRIDGE_PERP.x * side;
+                    const pz = bz + BRIDGE_PERP.y * side;
+                    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, by + 2.4, 7), darkWoodMat);
+                    post.position.set(px, (by - 1.5) * 0.5 + 0.3, pz);
+                    bridgeGroup.add(post);
+
+                    if (i % 14 === 0 && i > 0 && i < bridgeSegments) {
+                        const glowCap = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), lanternGlowMat);
+                        glowCap.position.set(px, by + 0.92, pz);
+                        bridgeGroup.add(glowCap);
+                    }
+                });
+            }
+        }
+
+        const upAxis = new THREE.Vector3(0, 1, 0);
+        [-1.18, 1.18].forEach((side) => {
+            for (let i = 0; i < bridgeSegments; i += 4) {
+                const t0 = i / bridgeSegments;
+                const t1 = Math.min(1, (i + 4) / bridgeSegments);
+                const p0 = new THREE.Vector3(
+                    BRIDGE_START.x + BRIDGE_DX * t0 + BRIDGE_PERP.x * side,
+                    getBridgeSurfaceY(t0) + 0.68,
+                    BRIDGE_START.y + BRIDGE_DZ * t0 + BRIDGE_PERP.y * side
+                );
+                const p1 = new THREE.Vector3(
+                    BRIDGE_START.x + BRIDGE_DX * t1 + BRIDGE_PERP.x * side,
+                    getBridgeSurfaceY(t1) + 0.68,
+                    BRIDGE_START.y + BRIDGE_DZ * t1 + BRIDGE_PERP.y * side
+                );
+                const segDir = new THREE.Vector3().subVectors(p1, p0);
+                const segLen = segDir.length();
+                if (segLen > 0.01) {
+                    const ropeSeg = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, segLen, 6), ropeMat);
+                    ropeSeg.position.copy(p0).addScaledVector(segDir, 0.5);
+                    ropeSeg.quaternion.setFromUnitVectors(upAxis, segDir.normalize());
+                    bridgeGroup.add(ropeSeg);
+                }
+            }
+        });
+        sunlitGroup.add(bridgeGroup);
+
+        // Lighthouse Tower
+        const LH_X = 52;
+        const LH_Z = -42;
+        const LH_GROUND_Y = getSunlitGroundY(LH_X, LH_Z);
+        const lhGroup = new THREE.Group();
+        lhGroup.position.set(LH_X, LH_GROUND_Y, LH_Z);
+
+        const lhBase = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.9, 2.4, 14), rockMat);
+        lhBase.position.y = 1.0;
+        lhGroup.add(lhBase);
+
+        for (let s = 0; s < 5; s++) {
+            const rBot = 2.2 - s * 0.22;
+            const rTop = 2.2 - (s + 1) * 0.22;
+            const stripe = new THREE.Mesh(
+                new THREE.CylinderGeometry(rTop, rBot, 2.2, 14),
+                new THREE.MeshStandardMaterial({ color: s % 2 === 0 ? 0xf8fafc : 0xef4444, roughness: 0.6 })
+            );
+            stripe.position.y = 3.2 + s * 2.2;
+            stripe.castShadow = true;
+            lhGroup.add(stripe);
+        }
+
+        const lanternRoom = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.15, 1.6, 12), lanternGlowMat);
+        lanternRoom.position.y = 13.8;
+        lhGroup.add(lanternRoom);
+
+        const lhRoof = new THREE.Mesh(
+            new THREE.ConeGeometry(1.45, 1.5, 12),
+            new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.5 })
+        );
+        lhRoof.position.y = 15.3;
+        lhGroup.add(lhRoof);
+
+        const beamPivot = new THREE.Group();
+        beamPivot.position.y = 13.8;
+        const beamCone = new THREE.Mesh(
+            new THREE.ConeGeometry(3.2, 26, 12, 1, true),
+            new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.14, side: THREE.DoubleSide, fog: false })
+        );
+        beamCone.rotation.z = Math.PI / 2;
+        beamCone.position.x = 13;
+        beamPivot.add(beamCone);
+        lhGroup.add(beamPivot);
+        sunlitGroup.add(lhGroup);
+
+        // Lighthouse Tackle Shack
+        const SHACK_X = 45;
+        const SHACK_Z = -38;
+        const SHACK_GROUND_Y = getSunlitGroundY(SHACK_X, SHACK_Z);
+        const shackGroup = new THREE.Group();
+        shackGroup.position.set(SHACK_X, SHACK_GROUND_Y, SHACK_Z);
+        shackGroup.rotation.y = -0.55;
+
+        const deck = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.24, 4.2), darkWoodMat);
+        deck.position.y = 0.22;
+        deck.receiveShadow = true;
+        shackGroup.add(deck);
+
+        [[-2.3, -1.8], [0, -1.8], [2.3, -1.8], [-2.3, 1.8], [0, 1.8], [2.3, 1.8]].forEach(([px, pz]) => {
+            const piling = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 2.2, 8), darkWoodMat);
+            piling.position.set(px, -0.85, pz);
+            shackGroup.add(piling);
+        });
+
+        const stepMesh = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.2, 0.8), woodMat);
+        stepMesh.position.set(0, 0.08, 2.35);
+        shackGroup.add(stepMesh);
+
+        const shackWalls = new THREE.Mesh(
+            new THREE.BoxGeometry(4.4, 2.5, 3.0),
+            new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.75 })
+        );
+        shackWalls.position.set(0, 1.55, -0.2);
+        shackWalls.castShadow = true;
+        shackGroup.add(shackWalls);
+
+        const shackRoof = new THREE.Mesh(
+            new THREE.ConeGeometry(3.4, 1.35, 4),
+            new THREE.MeshStandardMaterial({ color: 0x9a3412, roughness: 0.8 })
+        );
+        shackRoof.position.set(0, 3.45, -0.2);
+        shackRoof.rotation.y = Math.PI / 4;
+        shackGroup.add(shackRoof);
+
+        const shackLantern = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 10), lanternGlowMat);
+        shackLantern.position.set(1.75, 2.45, 1.45);
+        shackGroup.add(shackLantern);
+
+        const signBoard = createSignBoardMesh('TACKLE & BAIT', '#451a03', '#fbbf24', '#fef08a');
+        signBoard.position.set(0, 2.68, 1.36);
+        shackGroup.add(signBoard);
+
+        const lifeRing = new THREE.Mesh(
+            new THREE.TorusGeometry(0.36, 0.1, 8, 16),
+            new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.5 })
+        );
+        lifeRing.position.set(-1.55, 1.75, 1.33);
+        shackGroup.add(lifeRing);
+
+        [-2.05, -1.55].forEach((bx, bi) => {
+            const barrel = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.32, 0.3, 0.78, 10),
+                bi === 0 ? woodMat : darkWoodMat
+            );
+            barrel.position.set(bx, 0.62, 1.42);
+            shackGroup.add(barrel);
+        });
+
+        [0xd97706, 0x0284c7, 0xfacc15].forEach((rCol, ri) => {
+            const dispRod = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.015, 0.03, 2.2, 6),
+                new THREE.MeshStandardMaterial({ color: rCol })
+            );
+            dispRod.position.set(1.75 + ri * 0.18, 1.25, 1.15);
+            dispRod.rotation.x = -0.18;
+            shackGroup.add(dispRod);
+        });
+        sunlitGroup.add(shackGroup);
+
+        // Rowboat & Sunlit Seaplane
+        const rowboatGroup = new THREE.Group();
+        rowboatGroup.position.set(-4.2, WATER_LEVEL + 0.05, -24.0);
+        const hullGeo = new THREE.CylinderGeometry(0.85, 0.48, 3.8, 10);
+        hullGeo.rotateX(Math.PI / 2);
+        hullGeo.scale(1.0, 0.52, 1.0);
+        const hullMesh = new THREE.Mesh(hullGeo, new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.72 }));
+        hullMesh.position.y = 0.14;
+        rowboatGroup.add(hullMesh);
+
+        const gunwale = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.08, 6, 16), darkWoodMat);
+        gunwale.rotation.x = Math.PI / 2;
+        gunwale.scale.set(0.72, 1.58, 1.0);
+        gunwale.position.y = 0.34;
+        rowboatGroup.add(gunwale);
+        sunlitGroup.add(rowboatGroup);
+
+        const SUNLIT_PLANE_POS = { x: 6.8, z: -25.5 };
+        const sunlitPlane = buildSeaplaneMesh();
+        sunlitPlane.position.set(SUNLIT_PLANE_POS.x, WATER_LEVEL + 0.05, SUNLIT_PLANE_POS.z);
+        sunlitPlane.rotation.y = 0.35;
+        sunlitGroup.add(sunlitPlane);
+
+        // Palm Trees, Boulders, Lily Pads, Seagulls & Clouds
+        const trunkMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.9 });
+        const frondMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.65, side: THREE.DoubleSide });
+
+        function addPalmTree(parentGroup, getYFn, x, z) {
+            const gy = getYFn(x, z);
+            if (gy < 0.3) return;
+            const tree = new THREE.Group();
+            tree.position.set(x, gy, z);
+            const h = 4.2 + Math.random() * 1.8;
+            const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.28, h, 8), trunkMat);
+            trunk.position.y = h * 0.5;
+            trunk.rotation.z = (Math.random() - 0.5) * 0.18;
+            tree.add(trunk);
+
+            for (let i = 0; i < 6; i++) {
+                const frond = new THREE.Mesh(new THREE.ConeGeometry(0.55, 2.4, 5), frondMat);
+                frond.position.y = h;
+                frond.rotation.z = Math.PI * 0.38;
+                frond.rotation.y = (i / 6) * Math.PI * 2;
+                tree.add(frond);
+            }
+            parentGroup.add(tree);
+        }
+
+        [
+            [-8, 6], [-14, 14], [9, 12], [-28, 13], [-36, 9],
+            [4, 22], [-18, -2], [44, -25], [55, -33], [-5, 16]
+        ].forEach(([px, pz]) => addPalmTree(sunlitGroup, getSunlitGroundY, px, pz));
+
+        [
+            [-22, -26, 2.6], [-44, -18, 3.8], [24, -36, 3.1], [62, -26, 3.5],
+            [-15, 22, 1.4], [14, 16, 1.5], [38, -19, 1.3], [-42, 16, 1.8]
+        ].forEach(([rx, rz, rScale]) => {
+            const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(rScale, 1), rockMat);
+            rock.scale.set(1.2, 0.85, 1.0);
+            rock.position.set(rx, Math.max(-0.4, getSunlitGroundY(rx, rz)) + rScale * 0.25, rz);
+            rock.rotation.set(Math.random(), Math.random(), 0);
+            sunlitGroup.add(rock);
+        });
+
+        const seagulls = [];
+        const gullMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc, side: THREE.DoubleSide });
+        for (let i = 0; i < 5; i++) {
+            const gull = new THREE.Group();
+            const lWing = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 0.22), gullMat);
+            lWing.position.x = -0.38;
+            const rWing = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 0.22), gullMat);
+            rWing.position.x = 0.38;
+            gull.add(lWing, rWing);
+            gull.position.set(0, 17 + i * 2.2, -16);
+            sunlitGroup.add(gull);
+            seagulls.push({ group: gull, lWing, rWing, angle: (i / 5) * Math.PI * 2, radius: 18 + i * 5, height: 16 + i * 2.4 });
+        }
+
+        const clouds = [];
+        const cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.78 });
+        for (let i = 0; i < 10; i++) {
+            const cGroup = new THREE.Group();
+            for (let b = 0; b < 3; b++) {
+                const puff = new THREE.Mesh(new THREE.SphereGeometry(2.8 + b * 0.7, 10, 8), cloudMat);
+                puff.scale.set(1.5, 0.65, 1.0);
+                puff.position.set((b - 1) * 2.4, (b % 2) * 0.4, 0);
+                cGroup.add(puff);
+            }
+            cGroup.position.set((Math.random() - 0.5) * 180, 34 + Math.random() * 14, (Math.random() - 0.5) * 180);
+            scene.add(cGroup);
+            clouds.push(cGroup);
+        }
+
+        // ==========================================
+        // 5. ISLAND 2: FROSTPINE ISLAND
+        // ==========================================
+        const frostpineGroup = new THREE.Group();
+        frostpineGroup.visible = false;
+        scene.add(frostpineGroup);
+
+        const snowMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.85 });
+        const iceLakeMat = new THREE.MeshPhongMaterial({ color: 0xbae6fd, specular: 0xffffff, shininess: 100, transparent: true, opacity: 0.92 });
+
+        function getFrostGroundY(x, z) {
+            const dIsland = Math.hypot(x * 0.88, (z - 14) * 0.92);
+            const hIsland = Math.max(0, 1 - dIsland / 30) * 4.5;
+            return hIsland - 0.9;
+        }
+
+        const frostTerrainGeo = new THREE.PlaneGeometry(320, 320, 64, 64);
+        frostTerrainGeo.rotateX(-Math.PI / 2);
+        const fVerts = frostTerrainGeo.attributes.position;
+        for (let i = 0; i < fVerts.count; i++) {
+            fVerts.setY(i, getFrostGroundY(fVerts.getX(i), fVerts.getZ(i)));
+        }
+        frostTerrainGeo.computeVertexNormals();
+        const frostTerrain = new THREE.Mesh(frostTerrainGeo, snowMat);
+        frostTerrain.receiveShadow = true;
+        frostpineGroup.add(frostTerrain);
+
+        const iceSheet = new THREE.Mesh(new THREE.PlaneGeometry(380, 380), iceLakeMat);
+        iceSheet.rotation.x = -Math.PI / 2;
+        iceSheet.position.y = 0.04;
+        frostpineGroup.add(iceSheet);
+
+        const frostDock = new THREE.Group();
+        for (let z = -6; z >= -18; z -= 0.7) {
+            const p = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.14, 0.6), darkWoodMat);
+            p.position.set(0, 0.45, z);
+            frostDock.add(p);
+        }
+        frostpineGroup.add(frostDock);
+
+        const FROST_PLANE_POS = { x: 6.5, z: -14.0 };
+        const frostPlane = buildSeaplaneMesh();
+        frostPlane.position.set(FROST_PLANE_POS.x, 0.08, FROST_PLANE_POS.z);
+        frostPlane.rotation.y = Math.PI - 0.35;
+        frostpineGroup.add(frostPlane);
+
+        const pineNeedleMat = new THREE.MeshStandardMaterial({ color: 0x065f46, roughness: 0.8 });
+        [
+            [-10, 10], [-16, 18], [8, 12], [-22, 14], [18, 22], [-6, 26], [12, 28], [-14, 4]
+        ].forEach(([tx, tz]) => {
+            const gy = getFrostGroundY(tx, tz);
+            if (gy < 0.25) return;
+            const pine = new THREE.Group();
+            pine.position.set(tx, gy, tz);
+            const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.3, 2.0, 7), darkWoodMat);
+            trunk.position.y = 1.0;
+            pine.add(trunk);
+            for (let tier = 0; tier < 3; tier++) {
+                const cone = new THREE.Mesh(new THREE.ConeGeometry(1.7 - tier * 0.35, 2.4, 8), pineNeedleMat);
+                cone.position.y = 2.4 + tier * 1.4;
+                pine.add(cone);
+            }
+            frostpineGroup.add(pine);
+        });
+
+        const FROST_SHACK_X = -7.5;
+        const FROST_SHACK_Z = 4.5;
+        const FROST_SHACK_GROUND_Y = getFrostGroundY(FROST_SHACK_X, FROST_SHACK_Z);
+        const frostShackGroup = new THREE.Group();
+        frostShackGroup.position.set(FROST_SHACK_X, FROST_SHACK_GROUND_Y, FROST_SHACK_Z);
+        frostShackGroup.rotation.y = Math.PI * 0.82;
+
+        const frostDeck = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.24, 4.2), darkWoodMat);
+        frostDeck.position.y = 0.22;
+        frostShackGroup.add(frostDeck);
+
+        const frostWalls = new THREE.Mesh(
+            new THREE.BoxGeometry(4.4, 2.5, 3.0),
+            new THREE.MeshStandardMaterial({ color: 0x0369a1, roughness: 0.72 })
+        );
+        frostWalls.position.set(0, 1.55, -0.2);
+        frostShackGroup.add(frostWalls);
+
+        const frostRoof = new THREE.Mesh(new THREE.ConeGeometry(3.45, 1.4, 4), snowMat);
+        frostRoof.position.set(0, 3.48, -0.2);
+        frostRoof.rotation.y = Math.PI / 4;
+        frostShackGroup.add(frostRoof);
+
+        const frostSignBoard = createSignBoardMesh('ARCTIC TACKLE', '#0c4a6e', '#7dd3fc', '#f0f9ff');
+        frostSignBoard.position.set(0, 2.68, 1.36);
+        frostShackGroup.add(frostSignBoard);
+        frostpineGroup.add(frostShackGroup);
+
+        const auroraRibbon = new THREE.Mesh(
+            new THREE.PlaneGeometry(140, 26, 20, 1),
+            new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.24, side: THREE.DoubleSide, fog: false })
+        );
+        auroraRibbon.position.set(0, 48, -75);
+        auroraRibbon.rotation.x = 0.35;
+        frostpineGroup.add(auroraRibbon);
+
+        const snowGeo = new THREE.BufferGeometry();
+        const snowVerts = new Float32Array(300 * 3);
+        for (let i = 0; i < 300; i++) {
+            snowVerts[i * 3] = (Math.random() - 0.5) * 90;
+            snowVerts[i * 3 + 1] = Math.random() * 28;
+            snowVerts[i * 3 + 2] = (Math.random() - 0.5) * 90;
+        }
+        snowGeo.setAttribute('position', new THREE.BufferAttribute(snowVerts, 3));
+        const snowPoints = new THREE.Points(
+            snowGeo,
+            new THREE.PointsMaterial({ color: 0xffffff, size: 0.28, transparent: true, opacity: 0.85 })
+        );
+        frostpineGroup.add(snowPoints);
+
+        const augerRing = new THREE.Mesh(
+            new THREE.RingGeometry(0.45, 0.62, 24),
+            new THREE.MeshBasicMaterial({ color: 0x06b6d4, side: THREE.DoubleSide })
+        );
+        augerRing.rotation.x = -Math.PI / 2;
+        augerRing.visible = false;
+        frostpineGroup.add(augerRing);
+
+        function getAugerTargetPoint() {
+            const fwdX = -Math.sin(player.yaw);
+            const fwdZ = -Math.cos(player.yaw);
+            return { x: player.pos.x + fwdX * 3.2, z: player.pos.z + fwdZ * 3.2 };
+        }
+
+        function isOnFrozenLake(x, z) {
+            const onDock = Math.abs(x) < 1.8 && z <= -5.2 && z >= -18.5;
+            return !onDock && getFrostGroundY(x, z) <= -0.05;
+        }
+
+        function createIceHoleMesh(x, z) {
+            const holeGroup = new THREE.Group();
+            holeGroup.position.set(x, 0.05, z);
+            const waterCircle = new THREE.Mesh(
+                new THREE.CircleGeometry(0.56, 20),
+                new THREE.MeshBasicMaterial({ color: 0x0c4a6e })
+            );
+            waterCircle.rotation.x = -Math.PI / 2;
+            holeGroup.add(waterCircle);
+
+            const iceRim = new THREE.Mesh(
+                new THREE.RingGeometry(0.54, 0.72, 20),
+                new THREE.MeshStandardMaterial({ color: 0xe0f2fe, roughness: 0.7, side: THREE.DoubleSide })
+            );
+            iceRim.rotation.x = -Math.PI / 2;
+            iceRim.position.y = 0.01;
+            holeGroup.add(iceRim);
+
+            frostpineGroup.add(holeGroup);
+            return holeGroup;
+        }
+
+        function cutIceHole() {
+            if (state.currentIsland !== 'frostpine') return;
+            const pt = getAugerTargetPoint();
+            if (!isOnFrozenLake(pt.x, pt.z)) {
+                showStatus('Walk onto the frozen lake ice to cut a fishing hole!');
+                return;
+            }
+            const existing = state.iceHoles.find((h) => Math.hypot(h.x - pt.x, h.z - pt.z) < 2.0);
+            if (existing) {
+                showStatus('An ice hole is already cut here! Aim and tap CAST.');
+                return;
+            }
+            const holeGroup = createIceHoleMesh(pt.x, pt.z);
+            state.iceHoles.push({ x: pt.x, z: pt.z, mesh: holeGroup });
+            saveGame();
+            audioEngine.playIceCut();
+            spawnSplash(new THREE.Vector3(pt.x, 0.1, pt.z), 10);
+            showStatus('🪓 Ice hole drilled! Tap CAST to drop your line in.');
+        }
+
+        // ==========================================
+        // 6. ISLAND 3: IGNIS CALDERA (VOLCANIC ISLAND)
+        // ==========================================
+        const volcanicGroup = new THREE.Group();
+        volcanicGroup.visible = false;
+        scene.add(volcanicGroup);
+
+        const basaltMat = new THREE.MeshStandardMaterial({ color: 0x1c1917, roughness: 0.94 });
+        const lavaGlowMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
+        const magmaCoreMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+
+        function getVolcanicGroundY(x, z) {
+            const dMain = Math.hypot(x * 0.9, (z - 8) * 0.92);
+            const hMain = Math.max(0, 1 - dMain / 30) * 4.2;
+            const dNorth = Math.hypot((x - 16) * 0.95, (z - 18) * 0.95);
+            const hNorth = Math.max(0, 1 - dNorth / 18) * 4.8;
+            return Math.max(hMain, hNorth) - 1.0;
+        }
+
+        const volcTerrainGeo = new THREE.PlaneGeometry(320, 320, 72, 72);
+        volcTerrainGeo.rotateX(-Math.PI / 2);
+        const vVerts = volcTerrainGeo.attributes.position;
+        const vColors = new Float32Array(vVerts.count * 3);
+        const cChar = new THREE.Color(0x0c0a09);
+        const cBasalt = new THREE.Color(0x292524);
+        const cEmberAsh = new THREE.Color(0x7c2d12);
+
+        for (let i = 0; i < vVerts.count; i++) {
+            const vx = vVerts.getX(i);
+            const vz = vVerts.getZ(i);
+            const vy = getVolcanicGroundY(vx, vz);
+            vVerts.setY(i, vy);
+            const col = new THREE.Color();
+            if (vy < 0.2) col.copy(cChar);
+            else if (vy < 2.2) col.copy(cChar).lerp(cBasalt, (vy - 0.2) / 2.0);
+            else col.copy(cBasalt).lerp(cEmberAsh, Math.min(1, (vy - 2.2) / 1.8));
+            vColors[i * 3] = col.r;
+            vColors[i * 3 + 1] = col.g;
+            vColors[i * 3 + 2] = col.b;
+        }
+        volcTerrainGeo.setAttribute('color', new THREE.BufferAttribute(vColors, 3));
+        volcTerrainGeo.computeVertexNormals();
+        const volcTerrain = new THREE.Mesh(volcTerrainGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 }));
+        volcTerrain.receiveShadow = true;
+        volcanicGroup.add(volcTerrain);
+
+        // Steaming Geothermal Amber-Crimson Water
+        const volcWater = new THREE.Mesh(
+            new THREE.PlaneGeometry(400, 400),
+            new THREE.MeshPhongMaterial({ color: 0x7c2d12, emissive: 0x451a03, specular: 0xfb923c, shininess: 85, transparent: true, opacity: 0.9 })
+        );
+        volcWater.rotation.x = -Math.PI / 2;
+        volcWater.position.y = WATER_LEVEL;
+        volcanicGroup.add(volcWater);
+
+        // Towering Central Volcano Cone & Glowing Magma Crater
+        const volcanoCone = new THREE.Mesh(
+            new THREE.CylinderGeometry(3.8, 15.5, 22, 18),
+            basaltMat
+        );
+        volcanoCone.position.set(16, 10.5, 22);
+        volcanicGroup.add(volcanoCone);
+
+        const craterMagma = new THREE.Mesh(new THREE.CircleGeometry(3.65, 18), magmaCoreMat);
+        craterMagma.rotation.x = -Math.PI / 2;
+        craterMagma.position.set(16, 21.55, 22);
+        volcanicGroup.add(craterMagma);
+
+        // Glowing Lava Streams Flowing Down Volcano Slopes
+        for (let s = 0; s < 3; s++) {
+            const ang = -0.7 + s * 0.75;
+            const lavaStream = new THREE.Mesh(
+                new THREE.BoxGeometry(0.95, 0.25, 21),
+                lavaGlowMat
+            );
+            lavaStream.position.set(16 + Math.sin(ang) * 8.2, 11.2, 22 - Math.cos(ang) * 8.2);
+            lavaStream.rotation.y = -ang;
+            lavaStream.rotation.x = 0.96;
+            volcanicGroup.add(lavaStream);
+        }
+
+        // Charred Basalt Sea Stacks & Glowing Lava Fissures
+        [
+            [-18, -22, 3.2], [22, -26, 3.8], [-28, 12, 2.8], [32, 6, 3.4], [-10, 24, 2.4]
+        ].forEach(([rx, rz, rs]) => {
+            const stack = new THREE.Mesh(new THREE.ConeGeometry(rs * 0.75, rs * 2.4, 7), basaltMat);
+            stack.position.set(rx, Math.max(-0.2, getVolcanicGroundY(rx, rz)) + rs * 0.9, rz);
+            volcanicGroup.add(stack);
+
+            const vein = new THREE.Mesh(new THREE.TorusGeometry(rs * 0.55, 0.08, 6, 12), lavaGlowMat);
+            vein.rotation.x = Math.PI / 2;
+            vein.position.set(rx, 0.25, rz);
+            volcanicGroup.add(vein);
+        });
+
+        // Volcanic Pier (x = 0, z = -10 to -30)
+        const VOLC_PIER_Z_START = -10.0;
+        const VOLC_PIER_Z_END = -30.0;
+        for (let z = VOLC_PIER_Z_START; z >= VOLC_PIER_Z_END; z -= 0.65) {
+            const plank = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.14, 0.56), darkWoodMat);
+            plank.position.set(0, PIER_Y, z);
+            volcanicGroup.add(plank);
+        }
+        [-1.6, 1.6].forEach((sx) => {
+            const post = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 2.6, 8), basaltMat);
+            post.position.set(sx, PIER_Y - 0.4, VOLC_PIER_Z_END + 0.5);
+            const forgeLamp = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8), lavaGlowMat);
+            forgeLamp.position.set(sx, PIER_Y + 0.95, VOLC_PIER_Z_END + 0.5);
+            volcanicGroup.add(post, forgeLamp);
+        });
+
+        // Volcanic Seaplane
+        const VOLC_PLANE_POS = { x: 6.8, z: -22.5 };
+        const volcPlane = buildSeaplaneMesh();
+        volcPlane.position.set(VOLC_PLANE_POS.x, WATER_LEVEL + 0.05, VOLC_PLANE_POS.z);
+        volcPlane.rotation.y = 0.35;
+        volcanicGroup.add(volcPlane);
+
+        // Magma Forge Tackle Shop at (-8.5, -2.5)
+        const VOLC_SHACK_X = -8.5;
+        const VOLC_SHACK_Z = -2.5;
+        const volcShackGroup = new THREE.Group();
+        volcShackGroup.position.set(VOLC_SHACK_X, getVolcanicGroundY(VOLC_SHACK_X, VOLC_SHACK_Z), VOLC_SHACK_Z);
+        volcShackGroup.rotation.y = 0.65;
+
+        const volcDeck = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.24, 4.2), basaltMat);
+        volcDeck.position.y = 0.22;
+        volcShackGroup.add(volcDeck);
+
+        const volcWalls = new THREE.Mesh(
+            new THREE.BoxGeometry(4.4, 2.5, 3.0),
+            new THREE.MeshStandardMaterial({ color: 0x7c2d12, roughness: 0.78 })
+        );
+        volcWalls.position.set(0, 1.55, -0.2);
+        volcShackGroup.add(volcWalls);
+
+        const volcRoof = new THREE.Mesh(
+            new THREE.ConeGeometry(3.45, 1.4, 4),
+            new THREE.MeshStandardMaterial({ color: 0x1c1917, roughness: 0.85 })
+        );
+        volcRoof.position.set(0, 3.48, -0.2);
+        volcRoof.rotation.y = Math.PI / 4;
+        volcShackGroup.add(volcRoof);
+
+        const volcLantern = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 10), lavaGlowMat);
+        volcLantern.position.set(1.75, 2.45, 1.45);
+        volcShackGroup.add(volcLantern);
+
+        const volcSign = createSignBoardMesh('MAGMA FORGE', '#450a0a', '#f97316', '#fef08a');
+        volcSign.position.set(0, 2.68, 1.36);
+        volcShackGroup.add(volcSign);
+        volcanicGroup.add(volcShackGroup);
+
+        // Rising Glowing Ember Particles
+        const emberGeo = new THREE.BufferGeometry();
+        const emberVerts = new Float32Array(260 * 3);
+        for (let i = 0; i < 260; i++) {
+            emberVerts[i * 3] = (Math.random() - 0.5) * 85;
+            emberVerts[i * 3 + 1] = Math.random() * 26;
+            emberVerts[i * 3 + 2] = (Math.random() - 0.5) * 85;
+        }
+        emberGeo.setAttribute('position', new THREE.BufferAttribute(emberVerts, 3));
+        const emberPoints = new THREE.Points(
+            emberGeo,
+            new THREE.PointsMaterial({ color: 0xfb923c, size: 0.34, transparent: true, opacity: 0.9 })
+        );
+        volcanicGroup.add(emberPoints);
+
+        // ==========================================
+        // 7. ISLAND 4: XIBALBA CENOTE (MAYAN ISLAND)
+        // ==========================================
+        const mayanGroup = new THREE.Group();
+        mayanGroup.visible = false;
+        scene.add(mayanGroup);
+
+        const limestoneMat = new THREE.MeshStandardMaterial({ color: 0xa8a29e, roughness: 0.86 });
+        const mossStoneMat = new THREE.MeshStandardMaterial({ color: 0x4d7c0f, roughness: 0.88 });
+        const goldAltarMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.65, roughness: 0.25 });
+
+        function getMayanGroundY(x, z) {
+            const dMain = Math.hypot(x * 0.88, (z - 8) * 0.9);
+            const hMain = Math.max(0, 1 - dMain / 31) * 4.0;
+            return hMain - 0.95;
+        }
+
+        const mayanTerrainGeo = new THREE.PlaneGeometry(320, 320, 72, 72);
+        mayanTerrainGeo.rotateX(-Math.PI / 2);
+        const mVerts = mayanTerrainGeo.attributes.position;
+        const mColors = new Float32Array(mVerts.count * 3);
+        const cCenoteBed = new THREE.Color(0x0f766e);
+        const cJungleFloor = new THREE.Color(0x15803d);
+        const cEmeraldMoss = new THREE.Color(0x22c55e);
+
+        for (let i = 0; i < mVerts.count; i++) {
+            const vx = mVerts.getX(i);
+            const vz = mVerts.getZ(i);
+            const vy = getMayanGroundY(vx, vz);
+            mVerts.setY(i, vy);
+            const col = new THREE.Color();
+            if (vy < -0.1) col.copy(cCenoteBed);
+            else if (vy < 1.5) col.copy(cJungleFloor);
+            else col.copy(cJungleFloor).lerp(cEmeraldMoss, Math.min(1, (vy - 1.5) / 1.8));
+            mColors[i * 3] = col.r;
+            mColors[i * 3 + 1] = col.g;
+            mColors[i * 3 + 2] = col.b;
+        }
+        mayanTerrainGeo.setAttribute('color', new THREE.BufferAttribute(mColors, 3));
+        mayanTerrainGeo.computeVertexNormals();
+        const mayanTerrain = new THREE.Mesh(mayanTerrainGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }));
+        mayanTerrain.receiveShadow = true;
+        mayanGroup.add(mayanTerrain);
+
+        // Sacred Turquoise Cenote Lagoon Water
+        const mayanWater = new THREE.Mesh(
+            new THREE.PlaneGeometry(400, 400),
+            new THREE.MeshPhongMaterial({ color: 0x0d9488, emissive: 0x064e3b, specular: 0xa7f3d0, shininess: 95, transparent: true, opacity: 0.88 })
+        );
+        mayanWater.rotation.x = -Math.PI / 2;
+        mayanWater.position.y = WATER_LEVEL;
+        mayanGroup.add(mayanWater);
+
+        // Grand Multi-Tiered Stepped Mayan Pyramid Temple at (14, 20)
+        const pyramidGroup = new THREE.Group();
+        pyramidGroup.position.set(14, getMayanGroundY(14, 20), 20);
+        for (let tier = 0; tier < 5; tier++) {
+            const size = 14 - tier * 2.2;
+            const stepBox = new THREE.Mesh(
+                new THREE.BoxGeometry(size, 1.5, size),
+                tier % 2 === 0 ? limestoneMat : mossStoneMat
+            );
+            stepBox.position.y = 0.75 + tier * 1.5;
+            stepBox.castShadow = true;
+            pyramidGroup.add(stepBox);
+        }
+        // Temple Sanctuary & Golden Sun Altar at Summit
+        const sanctuary = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.2, 3.4), limestoneMat);
+        sanctuary.position.y = 8.6;
+        pyramidGroup.add(sanctuary);
+
+        const sunAltar = new THREE.Mesh(new THREE.OctahedronGeometry(0.85, 0), goldAltarMat);
+        sunAltar.position.y = 10.6;
+        pyramidGroup.add(sunAltar);
+        mayanGroup.add(pyramidGroup);
+
+        // Carved Mayan Stone Totems & Jungle Palm Trees
+        [
+            [-14, 4], [14, 4], [-18, 16], [6, 10], [-22, -4]
+        ].forEach(([tx, tz]) => {
+            const gy = getMayanGroundY(tx, tz);
+            if (gy < 0.1) return;
+            const totem = new THREE.Mesh(new THREE.BoxGeometry(1.1, 3.6, 1.1), limestoneMat);
+            totem.position.set(tx, gy + 1.8, tz);
+            const jadeCap = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.45, 1.25), goldAltarMat);
+            jadeCap.position.set(tx, gy + 3.7, tz);
+            mayanGroup.add(totem, jadeCap);
+        });
+
+        [
+            [-10, 12], [-16, 20], [4, 24], [-24, 10], [22, 12], [-6, 22], [18, 6], [-12, -2]
+        ].forEach(([px, pz]) => addPalmTree(mayanGroup, getMayanGroundY, px, pz));
+
+        // Mayan Stone & Wood Fishing Pier (x = 0, z = -10 to -30)
+        for (let z = VOLC_PIER_Z_START; z >= VOLC_PIER_Z_END; z -= 0.65) {
+            const plank = new THREE.Mesh(
+                new THREE.BoxGeometry(3.4, 0.16, 0.58),
+                Math.round(z * 2) % 2 === 0 ? limestoneMat : woodMat
+            );
+            plank.position.set(0, PIER_Y, z);
+            mayanGroup.add(plank);
+        }
+        [-1.6, 1.6].forEach((sx) => {
+            const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.32, 2.5, 0.32), limestoneMat);
+            pillar.position.set(sx, PIER_Y - 0.35, VOLC_PIER_Z_END + 0.5);
+            const brazier = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8), lanternGlowMat);
+            brazier.position.set(sx, PIER_Y + 0.98, VOLC_PIER_Z_END + 0.5);
+            mayanGroup.add(pillar, brazier);
+        });
+
+        // Mayan Seaplane
+        const MAYAN_PLANE_POS = { x: 6.8, z: -22.5 };
+        const mayanPlane = buildSeaplaneMesh();
+        mayanPlane.position.set(MAYAN_PLANE_POS.x, WATER_LEVEL + 0.05, MAYAN_PLANE_POS.z);
+        mayanPlane.rotation.y = 0.35;
+        mayanGroup.add(mayanPlane);
+
+        // Jade Temple Tackle Outpost at (-8.5, -2.5)
+        const MAYAN_SHACK_X = -8.5;
+        const MAYAN_SHACK_Z = -2.5;
+        const mayanShackGroup = new THREE.Group();
+        mayanShackGroup.position.set(MAYAN_SHACK_X, getMayanGroundY(MAYAN_SHACK_X, MAYAN_SHACK_Z), MAYAN_SHACK_Z);
+        mayanShackGroup.rotation.y = 0.65;
+
+        const mayanDeck = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.24, 4.2), limestoneMat);
+        mayanDeck.position.y = 0.22;
+        mayanShackGroup.add(mayanDeck);
+
+        const mayanWalls = new THREE.Mesh(
+            new THREE.BoxGeometry(4.4, 2.5, 3.0),
+            new THREE.MeshStandardMaterial({ color: 0x047857, roughness: 0.76 })
+        );
+        mayanWalls.position.set(0, 1.55, -0.2);
+        mayanShackGroup.add(mayanWalls);
+
+        const mayanRoof = new THREE.Mesh(new THREE.ConeGeometry(3.45, 1.4, 4), goldAltarMat);
+        mayanRoof.position.set(0, 3.48, -0.2);
+        mayanRoof.rotation.y = Math.PI / 4;
+        mayanShackGroup.add(mayanRoof);
+
+        const mayanSign = createSignBoardMesh('JADE OUTPOST', '#022c22', '#34d399', '#fef08a');
+        mayanSign.position.set(0, 2.68, 1.36);
+        mayanShackGroup.add(mayanSign);
+        mayanGroup.add(mayanShackGroup);
+
+        // Floating Golden Jungle Fireflies
+        const fireflyGeo = new THREE.BufferGeometry();
+        const fireflyVerts = new Float32Array(220 * 3);
+        for (let i = 0; i < 220; i++) {
+            fireflyVerts[i * 3] = (Math.random() - 0.5) * 80;
+            fireflyVerts[i * 3 + 1] = 0.6 + Math.random() * 14;
+            fireflyVerts[i * 3 + 2] = (Math.random() - 0.5) * 80;
+        }
+        fireflyGeo.setAttribute('position', new THREE.BufferAttribute(fireflyVerts, 3));
+        const fireflyPoints = new THREE.Points(
+            fireflyGeo,
+            new THREE.PointsMaterial({ color: 0xfde047, size: 0.3, transparent: true, opacity: 0.9 })
+        );
+        mayanGroup.add(fireflyPoints);
+
+        // ==========================================
+        // 8. ISLAND 5: SUNKEN ATLANTIS (ATLANTIS ISLAND)
+        // ==========================================
+        const atlantisGroup = new THREE.Group();
+        atlantisGroup.visible = false;
+        scene.add(atlantisGroup);
+
+        const marbleMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35, metalness: 0.1 });
+        const crystalCyanMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
+        const crystalVioletMat = new THREE.MeshBasicMaterial({ color: 0xc084fc });
+
+        function getAtlantisGroundY(x, z) {
+            const dMain = Math.hypot(x * 0.88, (z - 8) * 0.9);
+            const hMain = Math.max(0, 1 - dMain / 31) * 3.8;
+            return hMain - 0.95;
+        }
+
+        const atlTerrainGeo = new THREE.PlaneGeometry(320, 320, 72, 72);
+        atlTerrainGeo.rotateX(-Math.PI / 2);
+        const aVerts = atlTerrainGeo.attributes.position;
+        const aColors = new Float32Array(aVerts.count * 3);
+        const cDeepSea = new THREE.Color(0x1e1b4b);
+        const cMarbleSand = new THREE.Color(0xe2e8f0);
+        const cOrichalcum = new THREE.Color(0xfde68a);
+
+        for (let i = 0; i < aVerts.count; i++) {
+            const vx = aVerts.getX(i);
+            const vz = aVerts.getZ(i);
+            const vy = getAtlantisGroundY(vx, vz);
+            aVerts.setY(i, vy);
+            const col = new THREE.Color();
+            if (vy < -0.1) col.copy(cDeepSea);
+            else if (vy < 1.8) col.copy(cMarbleSand);
+            else col.copy(cMarbleSand).lerp(cOrichalcum, Math.min(1, (vy - 1.8) / 1.6));
+            aColors[i * 3] = col.r;
+            aColors[i * 3 + 1] = col.g;
+            aColors[i * 3 + 2] = col.b;
+        }
+        atlTerrainGeo.setAttribute('color', new THREE.BufferAttribute(aColors, 3));
+        atlTerrainGeo.computeVertexNormals();
+        const atlTerrain = new THREE.Mesh(atlTerrainGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45 }));
+        atlTerrain.receiveShadow = true;
+        atlantisGroup.add(atlTerrain);
+
+        // Luminous Cyan-Violet Atlantean Waters
+        const atlWater = new THREE.Mesh(
+            new THREE.PlaneGeometry(400, 400),
+            new THREE.MeshPhongMaterial({ color: 0x0284c7, emissive: 0x312e81, specular: 0x67e8f9, shininess: 110, transparent: true, opacity: 0.88 })
+        );
+        atlWater.rotation.x = -Math.PI / 2;
+        atlWater.position.y = WATER_LEVEL;
+        atlantisGroup.add(atlWater);
+
+        // Central Atlantean Acropolis & Floating Mana Crystal
+        const acropolisBase = new THREE.Mesh(new THREE.CylinderGeometry(8.5, 10.5, 1.8, 16), marbleMat);
+        acropolisBase.position.set(14, getAtlantisGroundY(14, 18) + 0.9, 18);
+        atlantisGroup.add(acropolisBase);
+
+        const atlCrystal = new THREE.Mesh(new THREE.OctahedronGeometry(1.75, 0), crystalCyanMat);
+        atlCrystal.position.set(14, getAtlantisGroundY(14, 18) + 6.8, 18);
+        atlantisGroup.add(atlCrystal);
+
+        // Tall Fluted Marble Columns & Crystal Obelisks
+        for (let c = 0; c < 8; c++) {
+            const ang = (c / 8) * Math.PI * 2;
+            const cx = 14 + Math.cos(ang) * 7.2;
+            const cz = 18 + Math.sin(ang) * 7.2;
+            const baseY = getAtlantisGroundY(14, 18) + 1.8;
+            const colMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.48, 5.2, 12), marbleMat);
+            colMesh.position.set(cx, baseY + 2.6, cz);
+            const goldCap = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.45, 0.45, 12), goldAltarMat);
+            goldCap.position.set(cx, baseY + 5.3, cz);
+            atlantisGroup.add(colMesh, goldCap);
+        }
+
+        // Sunken Marble Archways in the Lagoon
+        [
+            [-18, -22, 0.4], [22, -24, -0.5], [-26, 8, 1.1]
+        ].forEach(([ax, az, rotY]) => {
+            const arch = new THREE.Mesh(new THREE.TorusGeometry(3.4, 0.45, 8, 18, Math.PI), marbleMat);
+            arch.position.set(ax, WATER_LEVEL + 0.2, az);
+            arch.rotation.y = rotY;
+            atlantisGroup.add(arch);
+        });
+
+        // White Marble & Gold-Trimmed Pier (x = 0, z = -10 to -30)
+        for (let z = VOLC_PIER_Z_START; z >= VOLC_PIER_Z_END; z -= 0.65) {
+            const plank = new THREE.Mesh(
+                new THREE.BoxGeometry(3.4, 0.16, 0.58),
+                Math.round(z * 2) % 2 === 0 ? marbleMat : goldAltarMat
+            );
+            plank.position.set(0, PIER_Y, z);
+            atlantisGroup.add(plank);
+        }
+        [-1.6, 1.6].forEach((sx) => {
+            const post = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 2.6, 10), marbleMat);
+            post.position.set(sx, PIER_Y - 0.35, VOLC_PIER_Z_END + 0.5);
+            const orb = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 10), crystalCyanMat);
+            orb.position.set(sx, PIER_Y + 0.98, VOLC_PIER_Z_END + 0.5);
+            atlantisGroup.add(post, orb);
+        });
+
+        // Atlantis Seaplane
+        const ATL_PLANE_POS = { x: 6.8, z: -22.5 };
+        const atlPlane = buildSeaplaneMesh();
+        atlPlane.position.set(ATL_PLANE_POS.x, WATER_LEVEL + 0.05, ATL_PLANE_POS.z);
+        atlPlane.rotation.y = 0.35;
+        atlantisGroup.add(atlPlane);
+
+        // Orichalcum Trident Tackle Armory at (-8.5, -2.5)
+        const ATL_SHACK_X = -8.5;
+        const ATL_SHACK_Z = -2.5;
+        const atlShackGroup = new THREE.Group();
+        atlShackGroup.position.set(ATL_SHACK_X, getAtlantisGroundY(ATL_SHACK_X, ATL_SHACK_Z), ATL_SHACK_Z);
+        atlShackGroup.rotation.y = 0.65;
+
+        const atlDeck = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.24, 4.2), marbleMat);
+        atlDeck.position.y = 0.22;
+        atlShackGroup.add(atlDeck);
+
+        const atlWalls = new THREE.Mesh(
+            new THREE.BoxGeometry(4.4, 2.5, 3.0),
+            new THREE.MeshStandardMaterial({ color: 0x312e81, roughness: 0.45 })
+        );
+        atlWalls.position.set(0, 1.55, -0.2);
+        atlShackGroup.add(atlWalls);
+
+        const atlRoof = new THREE.Mesh(new THREE.ConeGeometry(3.45, 1.4, 4), goldAltarMat);
+        atlRoof.position.set(0, 3.48, -0.2);
+        atlRoof.rotation.y = Math.PI / 4;
+        atlShackGroup.add(atlRoof);
+
+        const atlOrb = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), crystalVioletMat);
+        atlOrb.position.set(1.75, 2.45, 1.45);
+        atlShackGroup.add(atlOrb);
+
+        const atlSign = createSignBoardMesh('TRIDENT ARMORY', '#1e1b4b', '#38bdf8', '#fef08a');
+        atlSign.position.set(0, 2.68, 1.36);
+        atlShackGroup.add(atlSign);
+        atlantisGroup.add(atlShackGroup);
+
+        // Floating Luminescent Mana Particles
+        const manaGeo = new THREE.BufferGeometry();
+        const manaVerts = new Float32Array(260 * 3);
+        for (let i = 0; i < 260; i++) {
+            manaVerts[i * 3] = (Math.random() - 0.5) * 85;
+            manaVerts[i * 3 + 1] = 0.5 + Math.random() * 20;
+            manaVerts[i * 3 + 2] = (Math.random() - 0.5) * 85;
+        }
+        manaGeo.setAttribute('position', new THREE.BufferAttribute(manaVerts, 3));
+        const manaPoints = new THREE.Points(
+            manaGeo,
+            new THREE.PointsMaterial({ color: 0x67e8f9, size: 0.32, transparent: true, opacity: 0.9 })
+        );
+        atlantisGroup.add(manaPoints);
+
+        // ==========================================
+        // 9. SLEEK 3D UNDERWATER FISH & FIRST-PERSON ROD
+        // ==========================================
+        function createSleekFishMesh(species, customScale) {
+            const s = customScale || species.scale || 1.0;
+            const fishGroup = new THREE.Group();
+
+            const bodyGeo = new THREE.SphereGeometry(0.32, 14, 10);
+            bodyGeo.scale(0.52 * s, 0.85 * s, 2.25 * s);
+            const bodyMat = new THREE.MeshStandardMaterial({
+                color: species.color,
+                roughness: 0.35,
+                metalness: species.rarity === 'Boss' ? 0.35 : 0.15,
+                emissive: species.rarity === 'Boss' ? species.color : 0x000000,
+                emissiveIntensity: species.rarity === 'Boss' ? 0.25 : 0
+            });
+            const body = new THREE.Mesh(bodyGeo, bodyMat);
+            fishGroup.add(body);
+
+            const bellyGeo = new THREE.SphereGeometry(0.28, 12, 8);
+            bellyGeo.scale(0.46 * s, 0.55 * s, 1.95 * s);
+            const belly = new THREE.Mesh(bellyGeo, new THREE.MeshStandardMaterial({ color: species.belly, roughness: 0.4 }));
+            belly.position.y = -0.09 * s;
+            fishGroup.add(belly);
+
+            const dorsal = new THREE.Mesh(new THREE.ConeGeometry(0.16 * s, 0.38 * s, 4), bodyMat);
+            dorsal.position.set(0, 0.28 * s, -0.05 * s);
+            dorsal.rotation.x = -0.35;
+            fishGroup.add(dorsal);
+
+            const tailPivot = new THREE.Group();
+            tailPivot.position.set(0, 0, -0.68 * s);
+            const tailFin = new THREE.Mesh(new THREE.ConeGeometry(0.26 * s, 0.45 * s, 4), bodyMat);
+            tailFin.rotation.x = -Math.PI / 2;
+            tailFin.scale.set(0.28, 1.0, 1.15);
+            tailFin.position.z = -0.18 * s;
+            tailPivot.add(tailFin);
+            fishGroup.add(tailPivot);
+            fishGroup.userData.tailPivot = tailPivot;
+
+            const eyeMat = new THREE.MeshBasicMaterial({ color: species.rarity === 'Boss' ? 0xfef08a : 0x0f172a });
+            [-0.14 * s, 0.14 * s].forEach((ex) => {
+                const eye = new THREE.Mesh(new THREE.SphereGeometry(0.045 * s, 6, 6), eyeMat);
+                eye.position.set(ex, 0.08 * s, 0.48 * s);
+                fishGroup.add(eye);
+            });
+
+            return fishGroup;
+        }
+
+        // Ambient Swimming Fish per Island
+        const ambientFishByIsland = { sunlit: [], volcanic: [], mayan: [], atlantis: [] };
+        const islandGroups = {
+            sunlit: sunlitGroup,
+            frostpine: frostpineGroup,
+            volcanic: volcanicGroup,
+            mayan: mayanGroup,
+            atlantis: atlantisGroup
+        };
+
+        ['sunlit', 'volcanic', 'mayan', 'atlantis'].forEach((islKey) => {
+            const pool = FISH_SPECIES.filter((f) => f.island === islKey && f.rarity !== 'Boss');
+            const targetGroup = islandGroups[islKey];
+            for (let i = 0; i < 18; i++) {
+                const sp = pool[i % pool.length];
+                const mesh = createSleekFishMesh(sp, Math.min(1.3, sp.scale * 0.8));
+                const angle = (i / 18) * Math.PI * 2;
+                const radius = 16 + (i % 6) * 5.2;
+                const depthY = -0.45 - (i % 5) * 0.16;
+                mesh.position.set(Math.cos(angle) * radius, depthY, Math.sin(angle) * radius - 14);
+                targetGroup.add(mesh);
+                ambientFishByIsland[islKey].push({
+                    mesh,
+                    angle,
+                    radius,
+                    centerZ: -14,
+                    depthY,
+                    speed: 0.18 + (i % 4) * 0.05
+                });
+            }
+        });
+
+        // First-Person Fishing Rod attached to Camera
+        scene.add(camera);
+        const rodPivot = new THREE.Group();
+        rodPivot.position.set(0.36, -0.34, -0.46);
+        rodPivot.rotation.y = 0.08;
+        camera.add(rodPivot);
+
+        const ROD_TILT_X = -Math.PI * 0.34;
+        const rodDirY = Math.cos(ROD_TILT_X);
+        const rodDirZ = Math.sin(ROD_TILT_X);
+
+        const rodHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.027, 0.34, 8), darkWoodMat);
+        rodHandle.rotation.x = ROD_TILT_X;
+        rodHandle.position.set(0, rodDirY * 0.14, rodDirZ * 0.14);
+        rodPivot.add(rodHandle);
+
+        const rodReelMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.7, roughness: 0.25 });
+        const rodReel = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.068, 10), rodReelMat);
+        rodReel.rotation.z = Math.PI / 2;
+        rodReel.position.set(0, rodDirY * 0.24 - 0.035, rodDirZ * 0.24);
+        rodPivot.add(rodReel);
+
+        const rodShaftMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.35 });
+        const rodShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.019, 1.48, 8), rodShaftMat);
+        rodShaft.rotation.x = ROD_TILT_X;
+        rodShaft.position.set(0, rodDirY * 1.02, rodDirZ * 1.02);
+        rodPivot.add(rodShaft);
+
+        [0.68, 1.18, 1.74].forEach((dist, idx) => {
+            const guide = new THREE.Mesh(new THREE.TorusGeometry(0.017 - idx * 0.003, 0.0025, 6, 12), rodReelMat);
+            guide.position.set(0, rodDirY * dist - 0.014, rodDirZ * dist);
+            rodPivot.add(guide);
+        });
+
+        const rodTipAnchor = new THREE.Object3D();
+        rodTipAnchor.position.set(0, rodDirY * 1.76, rodDirZ * 1.76);
+        rodPivot.add(rodTipAnchor);
+
+        function updateEquippedRodMesh() {
+            const rod = FISHING_RODS.find((r) => r.id === state.equippedRodId) || FISHING_RODS[0];
+            rodShaftMat.color.setHex(rod.shaftColor);
+            rodShaftMat.emissive.setHex(rod.glow ? rod.shaftColor : 0x000000);
+            rodShaftMat.emissiveIntensity = rod.glow ? 0.35 : 0;
+            rodReelMat.color.setHex(rod.reelColor);
+        }
+        updateEquippedRodMesh();
+
+        // Bobber, Dynamic 3D Fishing Line & Caught Fish Preview
+        const bobberGroup = new THREE.Group();
+        const bobberTop = new THREE.Mesh(
+            new THREE.SphereGeometry(0.11, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.5),
+            new THREE.MeshStandardMaterial({ color: 0xef4444 })
+        );
+        const bobberBot = new THREE.Mesh(
+            new THREE.SphereGeometry(0.11, 10, 8, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5),
+            new THREE.MeshStandardMaterial({ color: 0xffffff })
+        );
+        bobberGroup.add(bobberTop, bobberBot);
+        bobberGroup.visible = false;
+        scene.add(bobberGroup);
+
+        const lineGeo = new THREE.BufferGeometry();
+        const linePositions = new Float32Array(12 * 3);
+        lineGeo.setAttribute('position', new THREE.BufferAttribute(linePositions, 3));
+        const fishingLine = new THREE.Line(
+            lineGeo,
+            new THREE.LineBasicMaterial({ color: 0xf8fafc, transparent: true, opacity: 0.8 })
+        );
+        fishingLine.visible = false;
+        fishingLine.frustumCulled = false;
+        scene.add(fishingLine);
+
+        const catchFishHolder = new THREE.Group();
+        catchFishHolder.visible = false;
+        scene.add(catchFishHolder);
+
+        function showCatchFishVisual(species, scaleMult = 0.85) {
+            while (catchFishHolder.children.length > 0) {
+                catchFishHolder.remove(catchFishHolder.children[0]);
+            }
+            const mesh = createSleekFishMesh(species, species.scale * scaleMult);
+            catchFishHolder.add(mesh);
+            catchFishHolder.visible = true;
+        }
+
+        const splashMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.85 });
+        const splashGeo = new THREE.SphereGeometry(0.06, 6, 6);
+        const splashParticles = [];
+
+        function spawnSplash(pos, count = 10) {
+            for (let i = 0; i < count; i++) {
+                const drop = new THREE.Mesh(splashGeo, splashMat);
+                drop.position.copy(pos);
+                const ang = Math.random() * Math.PI * 2;
+                const spd = 1.2 + Math.random() * 2.2;
+                scene.add(drop);
+                splashParticles.push({
+                    mesh: drop,
+                    vx: Math.cos(ang) * spd,
+                    vy: 2.4 + Math.random() * 2.4,
+                    vz: Math.sin(ang) * spd,
+                    life: 0.55
+                });
+            }
+        }
+
+        // ==========================================
+        // 10. FISHING MECHANICS & PROGRESSION
+        // ==========================================
+        let saveBadgeTimeout = null;
+        function saveGame(showFeedback = false) {
+            try {
+                const payload = {
+                    coins: state.coins,
+                    bucket: state.bucket,
+                    discovered: state.discovered,
+                    records: state.records,
+                    ownedRods: state.ownedRods,
+                    equippedRodId: state.equippedRodId,
+                    bait: state.bait,
+                    seaplaneOwned: state.seaplaneOwned,
+                    currentIsland: state.currentIsland,
+                    unlockedIslands: state.unlockedIslands,
+                    bossesCaught: state.bossesCaught,
+                    skyIndex: state.skyIndex,
+                    bounties: state.bounties,
+                    bountyRefreshAt: state.bountyRefreshAt,
+                    iceHoles: state.iceHoles.map((h) => ({ x: h.x, z: h.z })),
+                    playerPos: { x: player.pos.x, y: player.pos.y, z: player.pos.z },
+                    playerYaw: player.yaw,
+                    playerPitch: player.pitch
+                };
+                localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
+                hasSavedProgress = true;
+                if (showFeedback) {
+                    const saveLabel = document.getElementById('save-label');
+                    if (saveLabel) {
+                        saveLabel.textContent = 'Saved ✓';
+                        if (saveBadgeTimeout) clearTimeout(saveBadgeTimeout);
+                        saveBadgeTimeout = setTimeout(() => {
+                            saveLabel.textContent = 'Save';
+                        }, 1600);
+                    }
+                }
+            } catch (e) {}
+        }
+
+        function setActiveIslandGroup(islandId) {
+            Object.keys(islandGroups).forEach((k) => {
+                islandGroups[k].visible = k === islandId;
+            });
+        }
+
+        function loadGame() {
+            try {
+                const raw = localStorage.getItem(SAVE_KEY);
+                if (!raw) return false;
+                const data = JSON.parse(raw);
+                if (!data || typeof data !== 'object') return false;
+
+                if (typeof data.coins === 'number') state.coins = data.coins;
+                if (Array.isArray(data.bucket)) state.bucket = data.bucket;
+                if (data.discovered && typeof data.discovered === 'object') state.discovered = data.discovered;
+                if (data.records && typeof data.records === 'object') state.records = data.records;
+                if (Array.isArray(data.ownedRods) && data.ownedRods.length > 0) state.ownedRods = data.ownedRods;
+                if (typeof data.equippedRodId === 'string') state.equippedRodId = data.equippedRodId;
+                if (data.bait && typeof data.bait === 'object') {
+                    state.bait.shrimp = Number(data.bait.shrimp) || 0;
+                    state.bait.spinner = Number(data.bait.spinner) || 0;
+                }
+                state.seaplaneOwned = !!data.seaplaneOwned;
+                if (Array.isArray(data.unlockedIslands) && data.unlockedIslands.length > 0) {
+                    state.unlockedIslands = data.unlockedIslands;
+                }
+                if (data.bossesCaught && typeof data.bossesCaught === 'object') {
+                    state.bossesCaught = data.bossesCaught;
+                }
+                if (data.currentIsland && ISLANDS[data.currentIsland]) {
+                    state.currentIsland = data.currentIsland;
+                }
+                if (typeof data.skyIndex === 'number') state.skyIndex = data.skyIndex;
+                if (Array.isArray(data.bounties) && data.bounties.length === 3) {
+                    state.bounties = data.bounties;
+                }
+                if (typeof data.bountyRefreshAt === 'number') {
+                    state.bountyRefreshAt = data.bountyRefreshAt;
+                }
+                if (Array.isArray(data.iceHoles)) {
+                    state.iceHoles = data.iceHoles.map((h) => ({
+                        x: h.x,
+                        z: h.z,
+                        mesh: createIceHoleMesh(h.x, h.z)
+                    }));
+                }
+                if (data.playerPos && typeof data.playerPos.x === 'number') {
+                    player.pos.set(data.playerPos.x, data.playerPos.y, data.playerPos.z);
+                }
+                if (typeof data.playerYaw === 'number') player.yaw = data.playerYaw;
+                if (typeof data.playerPitch === 'number') player.pitch = data.playerPitch;
+
+                setActiveIslandGroup(state.currentIsland);
+                hasSavedProgress = true;
+                return true;
+            } catch (e) {
+                return false;
+            }
+        }
+
+        function formatCountdown(ms) {
+            const totalSec = Math.max(0, Math.ceil(ms / 1000));
+            const mins = Math.floor(totalSec / 60);
+            const secs = totalSec % 60;
+            return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+        }
+
+        function updateBountyTimerUI() {
+            const el = document.getElementById('bounty-refresh-timer');
+            if (!el) return;
+            const remaining = Math.max(0, state.bountyRefreshAt - Date.now());
+            el.textContent = `🔄 Refreshes in ${formatCountdown(remaining)}`;
+        }
+
+        function checkBountyRefresh(silent = false) {
+            const now = Date.now();
+            if (now >= state.bountyRefreshAt) {
+                const currentIds = state.bounties.map((b) => b.id);
+                state.bounties = pickThreeBounties(currentIds);
+                state.bountyRefreshAt = now + BOUNTY_REFRESH_MS;
+                saveGame();
+                updateHUD();
+                if (document.getElementById('bounty-modal').classList.contains('open')) {
+                    renderBountyModal();
+                }
+                if (!silent && state.started) {
+                    showStatus('📜 Bounties refreshed! 3 new bounties are live.');
+                }
+            }
+            updateBountyTimerUI();
+        }
+
+        function showStatus(text, alertClass = '') {
+            const el = document.getElementById('status-banner');
+            el.textContent = text;
+            el.className = alertClass;
+        }
+
+        let toastTimeout = null;
+        function showCatchToast(html) {
+            const el = document.getElementById('catch-toast');
+            el.innerHTML = html;
+            el.classList.add('visible');
+            if (toastTimeout) clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => el.classList.remove('visible'), 4000);
+        }
+
+        function animateCoinDelta(delta) {
+            const pill = document.getElementById('coins-pill');
+            pill.classList.remove('hud-bump');
+            void pill.offsetWidth;
+            pill.classList.add('hud-bump');
+
+            const tag = document.createElement('span');
+            tag.className = 'coin-delta';
+            tag.textContent = (delta >= 0 ? '+' : '') + delta + ' 🪙';
+            pill.appendChild(tag);
+            setTimeout(() => tag.remove(), 980);
+        }
+
+        function updateHUD() {
+            const isl = ISLANDS[state.currentIsland];
+            document.getElementById('coin-count').textContent = state.coins.toLocaleString();
+            document.getElementById('bucket-count').textContent = state.bucket.length;
+            document.getElementById('location-icon').textContent = isl.icon;
+            document.getElementById('location-name').textContent = isl.name;
+
+            const bossCaught = !!state.bossesCaught[isl.bossId];
+            const bossPill = document.getElementById('boss-status-pill');
+            const bossText = document.getElementById('boss-status-text');
+            bossPill.className = `hud-pill static-pill ${bossCaught ? 'boss-pill-caught' : 'boss-pill-uncaught'}`;
+            bossText.textContent = bossCaught ? 'Boss: Captured ✓' : 'Boss: Uncaught';
+
+            const anyBountyReady = state.bounties.some((b) => !b.claimed && b.progress >= b.target);
+            document.getElementById('bounty-btn').classList.toggle('bounty-ready', anyBountyReady);
+
+            const actionBtn = document.getElementById('action-btn');
+            const actionIcon = document.getElementById('action-icon');
+            const actionText = document.getElementById('action-text');
+            const gaugeBox = document.getElementById('reel-gauge-container');
+
+            actionBtn.className = '';
+            if (state.fishingState === 'idle') {
+                actionIcon.textContent = '🎣';
+                actionText.textContent = 'CAST';
+                gaugeBox.style.display = 'none';
+            } else if (state.fishingState === 'casting') {
+                actionIcon.textContent = '🌊';
+                actionText.textContent = 'CASTING';
+                actionBtn.classList.add('state-waiting');
+                gaugeBox.style.display = 'none';
+            } else if (state.fishingState === 'waiting') {
+                actionIcon.textContent = '⏳';
+                actionText.textContent = 'PULL';
+                actionBtn.classList.add('state-waiting');
+                gaugeBox.style.display = 'none';
+            } else if (state.fishingState === 'bite') {
+                actionIcon.textContent = '❗';
+                actionText.textContent = 'HOOK!';
+                actionBtn.classList.add('state-bite');
+                gaugeBox.style.display = 'none';
+            } else if (state.fishingState === 'reeling') {
+                actionIcon.textContent = '🔄';
+                actionText.textContent = 'HOLD REEL';
+                actionBtn.classList.add('state-reeling');
+                gaugeBox.style.display = 'flex';
+            }
+        }
+
+        function pickRandomFish() {
+            const rod = FISHING_RODS.find((r) => r.id === state.equippedRodId) || FISHING_RODS[0];
+            const hasSpinner = state.bait.spinner > 0;
+            const luckBonus = rod.luck + (hasSpinner ? 0.14 : 0);
+
+            const roll = Math.random();
+            let rarity = 'Common';
+            const bossChance = 0.06 + luckBonus * 0.14;
+            if (roll < bossChance) rarity = 'Boss';
+            else if (roll < bossChance + 0.04 + luckBonus * 0.25) rarity = 'Legendary';
+            else if (roll < bossChance + 0.16 + luckBonus * 0.50) rarity = 'Rare';
+            else if (roll < bossChance + 0.44 + luckBonus * 0.65) rarity = 'Uncommon';
+
+            const pool = FISH_SPECIES.filter((f) => f.island === state.currentIsland && f.rarity === rarity);
+            const fallbackPool = FISH_SPECIES.filter((f) => f.island === state.currentIsland);
+            const chosenPool = pool.length > 0 ? pool : fallbackPool;
+            const species = chosenPool[Math.floor(Math.random() * chosenPool.length)];
+
+            const weightMult = hasSpinner ? 1.25 : 1.0;
+            const rawW = species.minW + Math.random() * (species.maxW - species.minW);
+            const weight = Math.round(rawW * weightMult * 10) / 10;
+
+            return { species, weight };
+        }
+
+        function getIslandGroundFn(islandId) {
+            if (islandId === 'sunlit') return getSunlitGroundY;
+            if (islandId === 'frostpine') return getFrostGroundY;
+            if (islandId === 'volcanic') return getVolcanicGroundY;
+            if (islandId === 'mayan') return getMayanGroundY;
+            return getAtlantisGroundY;
+        }
+
+        function castLine() {
+            const fwdX = -Math.sin(player.yaw);
+            const fwdZ = -Math.cos(player.yaw);
+            const targetX = player.pos.x + fwdX * 7.5;
+            const targetZ = player.pos.z + fwdZ * 7.5;
+
+            if (state.currentIsland === 'frostpine') {
+                const pt = getAugerTargetPoint();
+                const nearHole = state.iceHoles.find(
+                    (h) => Math.hypot(h.x - pt.x, h.z - pt.z) < 2.2 || Math.hypot(h.x - targetX, h.z - targetZ) < 3.5
+                );
+                if (!nearHole) {
+                    showStatus('Cut an ice hole on the lake first, then cast into it!');
+                    return;
+                }
+                state.castTarget.set(nearHole.x, 0.06, nearHole.z);
+            } else {
+                const gy = getIslandGroundFn(state.currentIsland)(targetX, targetZ);
+                if (gy > WATER_LEVEL - 0.15) {
+                    showStatus('Aim toward the water to cast!');
+                    return;
+                }
+                state.castTarget.set(targetX, WATER_LEVEL, targetZ);
+            }
+
+            audioEngine.playCast();
+            rodTipAnchor.getWorldPosition(tipWorldPos);
+            bobberGroup.position.copy(tipWorldPos);
+            bobberGroup.visible = true;
+            fishingLine.visible = true;
+
+            state.fishingState = 'casting';
+            state.castTimer = 0;
+            showStatus('Casting line...');
+            updateHUD();
+        }
+
+        function resetFishing() {
+            state.fishingState = 'idle';
+            state.hookedFish = null;
+            state.isHoldingReel = false;
+            state.isThrashing = false;
+            bobberGroup.visible = false;
+            fishingLine.visible = false;
+            if (state.catchAnimTimer <= 0) {
+                catchFishHolder.visible = false;
+            }
+            updateHUD();
+        }
+
+        function handleActionPress() {
+            if (!state.started || state.arriving) return;
+            if (state.fishingState === 'idle') {
+                castLine();
+            } else if (state.fishingState === 'waiting') {
+                resetFishing();
+                showStatus('Reeled in early. Ready to cast!');
+            } else if (state.fishingState === 'bite') {
+                const { species, weight } = pickRandomFish();
+                if (state.bait.shrimp > 0) state.bait.shrimp--;
+                if (state.bait.spinner > 0) state.bait.spinner--;
+
+                state.hookedFish = species;
+                state.hookedWeight = weight;
+                state.fishingState = 'reeling';
+                state.tension = 0.24;
+                state.progress = 0.18;
+                state.isThrashing = false;
+
+                const isBoss = species.rarity === 'Boss';
+                state.thrashTimer = isBoss ? (1.45 + Math.random() * 0.7) : (2.5 + Math.random() * 1.4);
+                state.isHoldingReel = true;
+                showCatchFishVisual(species, isBoss ? 0.95 : 0.85);
+                catchFishHolder.position.set(bobberGroup.position.x, WATER_LEVEL - 0.35, bobberGroup.position.z);
+                spawnSplash(bobberGroup.position, isBoss ? 22 : 14);
+
+                const curRod = FISHING_RODS.find((r) => r.id === state.equippedRodId) || FISHING_RODS[0];
+                const islCfg = ISLANDS[state.currentIsland];
+
+                if (isBoss) {
+                    audioEngine.playBossHook();
+                    showStatus(`👑 BOSS HOOKED: ${species.name}! Careful with tension!`, 'alert-boss');
+                } else if (curRod.strength < islCfg.recommendedStrength) {
+                    audioEngine.playSplash();
+                    showStatus(`⚠️ Under-leveled Rod vs ${species.name}! Upgrade at Tackle Shop!`, 'alert-thrash');
+                } else {
+                    audioEngine.playSplash();
+                    showStatus(`Hooked ${species.name}! Hold REEL!`, 'alert-bite');
+                }
+                updateHUD();
+            } else if (state.fishingState === 'reeling') {
+                state.isHoldingReel = true;
+            }
+        }
+
+        function handleActionRelease() {
+            state.isHoldingReel = false;
+        }
+
+        function completeCatch() {
+            const fish = state.hookedFish;
+            const weight = state.hookedWeight;
+            const value = Math.max(8, Math.round(fish.baseVal * (0.75 + (weight / fish.maxW) * 0.65)));
+
+            const isBoss = fish.rarity === 'Boss';
+            const wasFirstBossCatch = isBoss && !state.bossesCaught[fish.id];
+            if (isBoss) {
+                state.bossesCaught[fish.id] = true;
+            }
+
+            const isNewSpecies = !state.discovered[fish.id];
+            const prevBest = state.records[fish.id] || 0;
+            const isNewRecord = !isNewSpecies && prevBest > 0 && weight > prevBest;
+
+            state.discovered[fish.id] = true;
+            if (weight > prevBest) state.records[fish.id] = weight;
+
+            state.bucket.push({ id: fish.id, name: fish.name, rarity: fish.rarity, weight, value });
+
+            // Update Active Bounties
+            state.bounties.forEach((b) => {
+                if (b.claimed) return;
+                let inc = 0;
+                if (b.id === 'b1' && state.currentIsland === 'sunlit') inc = 1;
+                else if (b.id === 'b2' && fish.rarity !== 'Common') inc = 1;
+                else if (b.id === 'b3' && weight >= 10) inc = 1;
+                else if (b.id === 'b4') inc = 1;
+                else if (b.id === 'b5' && state.currentIsland === 'sunlit') inc = 1;
+                else if (b.id === 'b6' && fish.rarity === 'Uncommon') inc = 1;
+                else if (b.id === 'b7' && (fish.rarity === 'Rare' || fish.rarity === 'Legendary' || fish.rarity === 'Boss')) inc = 1;
+                else if (b.id === 'b8' && (fish.rarity === 'Legendary' || fish.rarity === 'Boss')) inc = 1;
+                else if (b.id === 'b9' && fish.id === 'sand_perch') inc = 1;
+                else if (b.id === 'b10' && fish.id === 'bay_sardine') inc = 1;
+                else if (b.id === 'b11' && fish.id === 'cove_snapper') inc = 1;
+                else if (b.id === 'b12' && fish.id === 'sun_clown') inc = 1;
+                else if (b.id === 'b13' && fish.id === 'emerald_wrasse') inc = 1;
+                else if (b.id === 'b14' && fish.id === 'cobalt_mackerel') inc = 1;
+                else if (b.id === 'b15' && fish.id === 'amber_jack') inc = 1;
+                else if (b.id === 'b16' && fish.id === 'crimson_tuna') inc = 1;
+                else if (b.id === 'b17' && fish.id === 'opal_mahi') inc = 1;
+                else if (b.id === 'b18' && state.currentIsland === 'frostpine') inc = 1;
+                else if (b.id === 'b19' && fish.id === 'arctic_grayling') inc = 1;
+                else if (b.id === 'b20' && fish.id === 'arctic_char') inc = 1;
+                else if (b.id === 'b21' && weight >= 15) inc = 1;
+                else if (b.id === 'b22' && weight >= 25) inc = 1;
+                else if (b.id === 'b23') inc = Math.max(1, Math.round(weight));
+                else if (b.id === 'b24' && state.currentIsland === 'volcanic') inc = 1;
+                else if (b.id === 'b25' && state.currentIsland === 'mayan') inc = 1;
+                else if (b.id === 'b26' && state.currentIsland === 'atlantis') inc = 1;
+
+                if (inc > 0) {
+                    b.progress = Math.min(b.target, b.progress + inc);
+                }
+            });
+
+            const bucketBtn = document.getElementById('bucket-btn');
+            bucketBtn.classList.remove('hud-bump');
+            void bucketBtn.offsetWidth;
+            bucketBtn.classList.add('hud-bump');
+
+            let badgeHtml = '';
+            if (isBoss) badgeHtml = '<div style="color:#fb7185;font-weight:900;font-size:11.5px;">👑 ISLAND BOSS CAPTURED!</div>';
+            else if (isNewSpecies) badgeHtml = '<div style="color:#38bdf8;font-weight:900;font-size:11px;">🆕 NEW SPECIES DISCOVERED!</div>';
+            else if (isNewRecord) badgeHtml = `<div style="color:#facc15;font-weight:900;font-size:11px;">🏆 NEW RECORD! (Prev: ${prevBest} lbs)</div>`;
+            else badgeHtml = `<div style="color:#94a3b8;font-size:11px;">Personal Best: ${state.records[fish.id]} lbs</div>`;
+
+            showCatchToast(`
+                ${badgeHtml}
+                <div style="font-size:15.5px;font-weight:900;" class="rarity-${fish.rarity}">${fish.name}</div>
+                <div style="font-size:12.5px;margin-top:2px;">⚖️ ${weight} lbs • Worth <b>${value.toLocaleString()} 🪙</b></div>
+            `);
+
+            showCatchFishVisual(fish, isBoss ? 1.05 : 0.95);
+            catchFishHolder.position.copy(bobberGroup.position);
+            state.catchAnimTimer = 0.95;
+
+            if (isBoss) {
+                audioEngine.playBossCatch();
+                spawnSplash(bobberGroup.position, 26);
+            } else {
+                audioEngine.playCatch();
+                spawnSplash(bobberGroup.position, 16);
+            }
+
+            resetFishing();
+            saveGame();
+
+            if (wasFirstBossCatch) {
+                const curIdx = ISLANDS[state.currentIsland].index;
+                const nextId = ISLAND_ORDER[curIdx + 1];
+                if (nextId) {
+                    showStatus(`👑 BOSS CAPTURED! Head to the Seaplane with 5,000 🪙 to unlock ${ISLANDS[nextId].name}!`, 'alert-boss');
+                } else {
+                    showStatus(`👑 ULTIMATE BOSS CAPTURED! You conquered the 5-Island Archipelago!`, 'alert-boss');
+                }
+            } else {
+                showStatus('Awesome catch! Check your Bucket or cast again.');
+            }
+        }
+
+        // ==========================================
+        // 11. BOAT ARRIVAL & SEQUENTIAL SEAPLANE CHART
+        // ==========================================
+        let arrivalBoat = null;
+
+        function startBoatArrival() {
+            state.arriving = true;
+            state.arrivalProgress = 0;
+            document.getElementById('skip-arrival-btn').style.display = 'inline-block';
+            showStatus('⛵ Arriving at Sunlit Cove Pier...');
+
+            arrivalBoat = new THREE.Group();
+            const hullGeo = new THREE.CylinderGeometry(1.05, 0.62, 5.0, 10);
+            hullGeo.rotateX(Math.PI / 2);
+            hullGeo.scale(1.0, 0.55, 1.0);
+            const hull = new THREE.Mesh(hullGeo, woodMat);
+            hull.position.y = 0.18;
+            arrivalBoat.add(hull);
+
+            const trim = new THREE.Mesh(new THREE.TorusGeometry(1.45, 0.09, 6, 16), darkWoodMat);
+            trim.rotation.x = Math.PI / 2;
+            trim.scale.set(0.72, 1.72, 1.0);
+            trim.position.y = 0.42;
+            arrivalBoat.add(trim);
+
+            const bowLamp = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), lanternGlowMat);
+            bowLamp.position.set(0, 0.56, 2.25);
+            arrivalBoat.add(bowLamp);
+
+            sunlitGroup.add(arrivalBoat);
+        }
+
+        function finishBoatArrival() {
+            if (!state.arriving) return;
+            state.arriving = false;
+            document.getElementById('skip-arrival-btn').style.display = 'none';
+            if (arrivalBoat) {
+                sunlitGroup.remove(arrivalBoat);
+                arrivalBoat = null;
+            }
+            player.pos.set(0, PIER_Y + player.eyeHeight, -31.5);
+            player.yaw = -2.72;
+            player.pitch = -0.05;
+            saveGame();
+            showStatus('Welcome to Sunlit Cove! Capture the Boss & earn 5,000 🪙 to unlock Frostpine.');
+        }
+
+        function renderSeaplaneChartModal() {
+            const body = document.getElementById('plane-modal-body');
+            body.innerHTML = ISLAND_ORDER.map((id, idx) => {
+                const isl = ISLANDS[id];
+                const isCurrent = state.currentIsland === id;
+                const isUnlocked = state.unlockedIslands.includes(id);
+                const prevId = idx > 0 ? ISLAND_ORDER[idx - 1] : null;
+                const prevIsl = prevId ? ISLANDS[prevId] : null;
+                const prevUnlocked = prevId ? state.unlockedIslands.includes(prevId) : true;
+                const isNextUnlockable = !isUnlocked && prevUnlocked;
+
+                if (isCurrent) {
+                    return `
+                        <div class="item-card" style="border-color:#38bdf8;background:rgba(56,189,248,0.12);">
+                            <div class="item-info">
+                                <div class="item-name">${isl.icon} ${idx + 1}. ${isl.name}</div>
+                                <div class="item-sub">Boss: ${isl.bossName} ${state.bossesCaught[isl.bossId] ? '✅' : '⏳'}</div>
+                            </div>
+                            <button class="primary-btn" disabled>Current Island</button>
+                        </div>
+                    `;
+                }
+
+                if (isUnlocked) {
+                    return `
+                        <div class="item-card" style="border-color:rgba(52,211,153,0.45);">
+                            <div class="item-info">
+                                <div class="item-name">${isl.icon} ${idx + 1}. ${isl.name}</div>
+                                <div class="item-sub" style="color:#6ee7b7;">Unlocked • Boss: ${state.bossesCaught[isl.bossId] ? 'Captured ✓' : 'Uncaught'}</div>
+                            </div>
+                            <button class="primary-btn" data-fly="${id}">🛩️ Fly Free</button>
+                        </div>
+                    `;
+                }
+
+                if (isNextUnlockable) {
+                    const hasPrevBoss = !!state.bossesCaught[prevIsl.bossId];
+                    const hasCoins = state.coins >= isl.unlockCost;
+                    const canUnlock = hasPrevBoss && hasCoins;
+                    return `
+                        <div class="item-card" style="border-color:#f59e0b;background:rgba(245,158,11,0.10);">
+                            <div class="item-info">
+                                <div class="item-name">${isl.icon} ${idx + 1}. ${isl.name} (Next Expedition)</div>
+                                <div class="item-sub">
+                                    ${hasPrevBoss ? '✅' : '❌'} Capture ${prevIsl.name} Boss (${prevIsl.bossName})<br>
+                                    ${hasCoins ? '✅' : '❌'} ${isl.unlockCost.toLocaleString()} 🪙 Expedition Fee
+                                </div>
+                            </div>
+                            <button class="primary-btn unlock-btn" data-unlock="${id}" ${canUnlock ? '' : 'disabled'}>
+                                ${canUnlock ? `Unlock & Fly (${isl.unlockCost.toLocaleString()} 🪙)` : 'Locked'}
+                            </button>
+                        </div>
+                    `;
+                }
+
+                return `
+                    <div class="item-card" style="opacity:0.55;">
+                        <div class="item-info">
+                            <div class="item-name">🔒 ${idx + 1}. ${isl.name}</div>
+                            <div class="item-sub">Requires unlocking ${prevIsl.name} first</div>
+                        </div>
+                        <button class="primary-btn" disabled>Locked</button>
+                    </div>
+                `;
+            }).join('');
+
+            body.querySelectorAll('[data-fly]').forEach((btn) => {
+                btn.onclick = () => {
+                    document.getElementById('plane-modal').classList.remove('open');
+                    flyToIsland(btn.dataset.fly);
+                };
+            });
+
+            body.querySelectorAll('[data-unlock]').forEach((btn) => {
+                btn.onclick = () => {
+                    const targetId = btn.dataset.unlock;
+                    const idx = ISLAND_ORDER.indexOf(targetId);
+                    const isl = ISLANDS[targetId];
+                    const prevIsl = ISLANDS[ISLAND_ORDER[idx - 1]];
+                    if (!isl || !prevIsl) return;
+                    if (!state.unlockedIslands.includes(prevIsl.id)) return;
+                    if (!state.bossesCaught[prevIsl.bossId] || state.coins < isl.unlockCost) return;
+
+                    state.coins -= isl.unlockCost;
+                    state.unlockedIslands.push(targetId);
+                    state.seaplaneOwned = true;
+                    animateCoinDelta(-isl.unlockCost);
+                    audioEngine.playCoin();
+                    updateHUD();
+                    saveGame();
+                    document.getElementById('plane-modal').classList.remove('open');
+                    flyToIsland(targetId);
+                };
+            });
+        }
+
+        function flyToIsland(dest) {
+            const isl = ISLANDS[dest];
+            if (!isl) return;
+            resetFishing();
+            const overlay = document.getElementById('flight-overlay');
+            document.getElementById('flight-icon').textContent = isl.icon;
+            document.getElementById('flight-title').textContent = `Flying to ${isl.name}...`;
+            document.getElementById('flight-sub').textContent = isl.flightSub;
+            overlay.classList.add('active');
+            audioEngine.playTone(110, 220, 1.2, 'sawtooth', 0.16);
+
+            setTimeout(() => {
+                state.currentIsland = dest;
+                setActiveIslandGroup(dest);
+
+                if (dest === 'frostpine') {
+                    player.pos.set(0, 0.52 + player.eyeHeight, -8);
+                    player.yaw = 0;
+                    showStatus('❄️ Landed at Frostpine! Walk onto the lake & tap CUT ICE HOLE.');
+                } else if (dest === 'sunlit') {
+                    player.pos.set(0, PIER_Y + player.eyeHeight, -24);
+                    player.yaw = 0;
+                    showStatus('🏝️ Back at Sunlit Cove!');
+                } else {
+                    player.pos.set(0, PIER_Y + player.eyeHeight, -22);
+                    player.yaw = 0;
+                    showStatus(`${isl.icon} Arrived at ${isl.name}! Capture ${isl.bossName} to advance!`);
+                }
+                applySkyMode(state.skyIndex);
+                updateHUD();
+                saveGame();
+                renderer.shadowMap.needsUpdate = true;
+
+                setTimeout(() => {
+                    overlay.classList.remove('active');
+                }, 650);
+            }, 950);
+        }
+
+        // ==========================================
+        // 12. TOUCH CONTROLS (JOYSTICK + CAMERA LOOK)
+        // ==========================================
+        const joystickZone = document.getElementById('joystick-zone');
+        const joystickStick = document.getElementById('joystick-stick');
+        const lookZone = document.getElementById('look-zone');
+
+        const touchState = {
+            moveId: null,
+            moveCenter: { x: 0, y: 0 },
+            moveVec: { x: 0, y: 0 },
+            lookId: null,
+            lastLook: { x: 0, y: 0 },
+            mouseLook: false
+        };
+
+        joystickZone.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            if (touchState.moveId !== null) return;
+            const t = e.changedTouches[0];
+            const rect = joystickZone.getBoundingClientRect();
+            touchState.moveId = t.identifier;
+            touchState.moveCenter = { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5 };
+            updateJoystick(t.clientX, t.clientY);
+        }, { passive: false });
+
+        joystickZone.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+            for (let i = 0; i < e.changedTouches.length; i++) {
+                const t = e.changedTouches[i];
+                if (t.identifier === touchState.moveId) updateJoystick(t.clientX, t.clientY);
+            }
+        }, { passive: false });
+
+        function resetJoystick() {
+            touchState.moveId = null;
+            touchState.moveVec.x = 0;
+            touchState.moveVec.y = 0;
+            joystickStick.style.transform = 'translate(0px, 0px)';
+        }
+
+        joystickZone.addEventListener('touchend', (e) => {
+            for (let i = 0; i < e.changedTouches.length; i++) {
+                if (e.changedTouches[i].identifier === touchState.moveId) resetJoystick();
+            }
+        });
+        joystickZone.addEventListener('touchcancel', resetJoystick);
+
+        function updateJoystick(cx, cy) {
+            const maxR = 42;
+            let dx = cx - touchState.moveCenter.x;
+            let dy = cy - touchState.moveCenter.y;
+            const dist = Math.hypot(dx, dy);
+            if (dist > maxR) {
+                dx = (dx / dist) * maxR;
+                dy = (dy / dist) * maxR;
+            }
+            joystickStick.style.transform = `translate(${dx}px, ${dy}px)`;
+            touchState.moveVec.x = dx / maxR;
+            touchState.moveVec.y = dy / maxR;
+        }
+
+        lookZone.addEventListener('touchstart', (e) => {
+            if (touchState.lookId !== null) return;
+            const t = e.changedTouches[0];
+            touchState.lookId = t.identifier;
+            touchState.lastLook = { x: t.clientX, y: t.clientY };
+        }, { passive: true });
+
+        lookZone.addEventListener('touchmove', (e) => {
+            for (let i = 0; i < e.changedTouches.length; i++) {
+                const t = e.changedTouches[i];
+                if (t.identifier === touchState.lookId) {
+                    const dx = t.clientX - touchState.lastLook.x;
+                    const dy = t.clientY - touchState.lastLook.y;
+                    touchState.lastLook = { x: t.clientX, y: t.clientY };
+                    player.yaw -= dx * 0.0052;
+                    player.pitch = Math.max(-1.15, Math.min(1.15, player.pitch - dy * 0.0044));
+                }
+            }
+        }, { passive: true });
+
+        window.addEventListener('touchend', (e) => {
+            for (let i = 0; i < e.changedTouches.length; i++)
